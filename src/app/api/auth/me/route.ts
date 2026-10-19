@@ -28,7 +28,7 @@ export async function GET(request: Request) {
         const {data: profile} = await supabase
             .from('admin_profiles')
             .select('full_name, company_name, role')
-            .eq('user_id', user.id)
+            .eq('id', user.id)
             .single()
 
         return NextResponse.json({

@@ -46,7 +46,7 @@ export async function POST(request: Request) {
             message: 'Login berhasil',
             data: {
                 user: adminUser,
-                acces_token: authData.session?.access_token,
+                access_token: authData.session?.access_token,
                 refresh_token: authData.session?. refresh_token,
             },
         })
