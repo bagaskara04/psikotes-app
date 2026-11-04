@@ -3,6 +3,7 @@
 import React from 'react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
+import { ModalEditPackage } from './modal-edit-package'
 
 export interface TestPackageItem {
   id: string
@@ -15,9 +16,10 @@ export interface TestPackageItem {
 
 interface TestCardProps {
   packageData: TestPackageItem
+  onUpdate?: () => void
 }
 
-export function TestCard({ packageData }: TestCardProps) {
+export function TestCard({ packageData, onUpdate }: TestCardProps) {
   const getCategoryBadgeClass = (category: string) => {
     switch (category) {
       case 'Kepribadian':
@@ -43,9 +45,13 @@ export function TestCard({ packageData }: TestCardProps) {
           >
             {packageData.category}
           </span>
-          <span className="text-xs text-slate-400 font-medium">
-            {packageData.duration_minutes} menit
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-slate-400 font-medium">
+              {packageData.duration_minutes} menit
+            </span>
+            {/* Tombol Edit Modal */}
+            <ModalEditPackage packageData={packageData} onSuccess={onUpdate} />
+          </div>
         </div>
 
         {/* Judul dan Deskripsi Soal */}
