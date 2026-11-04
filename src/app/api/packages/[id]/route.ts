@@ -35,3 +35,42 @@ export async function GET(
         )
     }
 }
+
+// Edit Package
+export async function PATCH(
+    request: Request,
+    {params}: {params: Promise<{id: string}>}
+) {
+    try {
+        const {id} = await params
+        const body = await request.json()
+        const {title, category, description, duration_minutes, question_count} = body
+
+        const updateData: any = {}
+        if (title !== undefined) updateData.title = title
+        if (category !== undefined) updateData.category = category
+        if (description !== undefined) updateData.description = description
+        if (duration_minutes !== undefined) updateData.duration_minutes = Number(duration_minutes)
+        if (question_count !== undefined) updateData.question_count = Number(question_count)
+
+        const {data, error} = await supabase
+            .from('test_packages')
+            .update(updateData)
+            .eq('id', id)
+            .select()
+            .single()
+
+        if (error) throw error
+
+        return NextResponse.json({
+            success: true,
+            message: 'Paket tes berhasil diperbarui',
+            data
+        })
+    } catch (err: any) {
+        return NextResponse.json(
+            {success: false, error: err.message},
+            {status: 500}
+        )
+    }
+}
