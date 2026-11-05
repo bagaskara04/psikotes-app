@@ -11,9 +11,15 @@ export async function GET() {
             *,
             candidate_sessions (
             id,
+            package_id,
             status,
+            started_at,
+            submitted_at,
             total_score,
-            tab_switch_count
+            result_summary,
+            tab_switch_count,
+            test_packages (
+                id, title, category)
             )
             `).order('created_at', { ascending: false })
 
@@ -25,13 +31,13 @@ export async function GET() {
     }
 }
 
-// POST /api/candidate - Daftarkan kandidat dan buat sesi tes
+// POST /api/candidate - Daftarkan kandidat untuk semua paket tes aktif
 export async function POST(request: Request) {
     try {
-        const { full_name, email, phone_number, target_position, package_id } = await request.json()
-        if (!full_name || !email || !target_position || !package_id) {
+        const { full_name, email, phone_number, target_position } = await request.json()
+        if (!full_name || !email || !target_position) {
             return NextResponse.json(
-                { success: false, error: 'Data kandidat belum lengkap' },
+                { success: false, error: 'Nama, email, dan posisi wajib diisi' },
                 { status: 400 }
             )
         }
@@ -45,21 +51,40 @@ export async function POST(request: Request) {
 
         if (candError) throw candError
 
-        //Buat sesi ujian
-        const { error: sessError } = await supabase
-            .from('candidate_sessions')
-            .insert([{ candidate_id: candidate.id, package_id, status: 'invited' }])
+        // ambil paket tes
+        const { data: allPackages, error: pkgError } = await supabase
+            .from('test_packages')
+            .select('id')
+            .eq('is_active', true)
+            .order('created_at', { ascending: true })
 
-        if (sessError) throw sessError
+        if (pkgError) throw pkgError
 
-        return NextResponse.json({
-            success: true,
-            message: 'Kandidat berhasil diundang',
-            data: {
-                candidate,
-                exam_link: `/exam/${candidate.access_token}`
-            }
-        }, { status: 201 })
+        //Buat sesi ujian kandidat ke semua tes
+        if (allPackages && allPackages.length > 0) {
+            const sessionsToInsert = allPackages.map((pkg) => ({
+                candidate_id: candidate.id,
+                package_id: pkg.id,
+                status: 'invited',
+            }))
+
+            const { error: sessError } = await supabase
+                .from('candidate_sessions')
+                .insert(sessionsToInsert)
+
+            if (sessError) throw sessError
+        }
+
+        return NextResponse.json(
+            {
+                success: true,
+                message: 'Kandidat berhasil diundang untuk semua paket tes',
+                data: {
+                    candidate, exam_link: `/exam/${candidate.access_token}`,
+                },
+            },
+            { status: 201 }
+        )
     } catch (err: any) {
         return NextResponse.json({ success: false, error: err.message }, { status: 500 })
     }

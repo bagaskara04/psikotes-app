@@ -41,13 +41,15 @@ export async function POST(request: Request) {
             role: profile?.role || 'HR Admin',
         }
 
+        const token = authData.session?.access_token || `session_${authData.user.id}`
+
         return NextResponse.json({
             success: true,
             message: 'Login berhasil',
             data: {
                 user: adminUser,
-                access_token: authData.session?.access_token,
-                refresh_token: authData.session?. refresh_token,
+                access_token: token,
+                refresh_token: authData.session?.refresh_token || null,
             },
         })
     } catch (err: any) {

@@ -43,12 +43,18 @@ export default function LoginPage() {
       }
 
       // Simpan session token & data user ke localStorage
-      if (result.data?.access_token) {
-        localStorage.setItem('access_token', result.data.access_token)
+      const token = result.data?.access_token || result.data?.user?.id || 'admin_token'
+      localStorage.setItem('access_token', token)
+
+      if (result.data?.user) {
+        // localStorage.setItem('access_token', result.data.access_token)
         localStorage.setItem('admin_user', JSON.stringify(result.data.user))
         // Set cookie untuk proteksi middleware
-        document.cookie = `access_token=${result.data.access_token}; path=/; max-age=86400; SameSite=Lax`
       }
+
+      document.cookie = `access_token=${result.data.access_token}; path=/; max-age=86400; SameSite=Lax`
+
+      window.location.href = '/dashboard'
 
       // Alihkan ke Dashboard Admin
       router.refresh()
