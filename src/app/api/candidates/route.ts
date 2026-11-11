@@ -31,16 +31,21 @@ export async function GET() {
     }
 }
 
-// POST /api/candidate - Daftarkan kandidat untuk semua paket tes aktif
+// POST /api/candidate - Daftarkan kandidat untuk semua paket tes aktif dengan batas waktu kadaluarsa
 export async function POST(request: Request) {
     try {
-        const { full_name, email, phone_number, target_position } = await request.json()
+        const { full_name, email, phone_number, target_position, expires_at } = await request.json()
         if (!full_name || !email || !target_position) {
             return NextResponse.json(
                 { success: false, error: 'Nama, email, dan posisi wajib diisi' },
                 { status: 400 }
             )
         }
+
+        // menentukan batas waktu
+        const expiryDate = expires_at
+            ? new Date(expires_at).toISOString()
+            : new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString()
 
         //Simpan kandidat dan generate token
         const { data: candidate, error: candError } = await supabase
@@ -66,6 +71,7 @@ export async function POST(request: Request) {
                 candidate_id: candidate.id,
                 package_id: pkg.id,
                 status: 'invited',
+                expires_at: expiryDate,
             }))
 
             const { error: sessError } = await supabase
@@ -81,6 +87,7 @@ export async function POST(request: Request) {
                 message: 'Kandidat berhasil diundang untuk semua paket tes',
                 data: {
                     candidate, exam_link: `/exam/${candidate.access_token}`,
+                    expires_at: expiryDate,
                 },
             },
             { status: 201 }

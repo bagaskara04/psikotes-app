@@ -28,6 +28,8 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { ModalEditQuestion } from '@/components/admin/modal-edit-question'
+import {ModalImportQuestions} from '@/components/admin/modal-import-questions'
+import { ModalPreviewExam } from '@/components/admin/modal-preview-exam'
 
 interface QuestionOption {
   id?: string
@@ -245,7 +247,25 @@ export default function KelolaSoalPage() {
             </p>
           </div>
 
-          {/* Modal Tambah Soal Baru */}
+          {/* Import CSV + Tambah Butir Soal */}
+          <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
+            {/* Tombol Preview Exam */}
+            <ModalPreviewExam
+              packageId={pkg.id}
+              packageTitle={pkg.title}
+              packageCategory={pkg.category}
+              durationMinutes={pkg.duration_minutes}
+              questions={(pkg.questions as any) || []}
+            />
+
+            {/* import csv */}
+            <ModalImportQuestions 
+              packageId={pkg.id}
+              packageCategory={pkg.category}
+              onSuccess={fetchPackageDetail}
+            />
+
+            {/* Modal Tambah Soal Baru */}
           <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
             <DialogTrigger asChild>
               <Button className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-sm rounded-xl px-4 py-2.5 flex items-center gap-2 shadow-sm shadow-indigo-600/20 shrink-0">
@@ -396,6 +416,10 @@ export default function KelolaSoalPage() {
               </form>
             </DialogContent>
           </Dialog>
+
+          </div>
+
+          
         </div>
       </div>
 

@@ -3,7 +3,7 @@
 import React from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { LayoutDashboard, Users, BookOpen, Monitor, LogOut } from 'lucide-react'
+import { LayoutDashboard, Users, BookOpen, Monitor, LogOut, Award, SlidersHorizontal } from 'lucide-react'
 
 export function Sidebar() {
   const pathname = usePathname()
@@ -14,6 +14,16 @@ export function Sidebar() {
       label: 'Dashboard Overview',
       href: '/dashboard',
       icon: LayoutDashboard,
+    },
+    {
+      label: 'Peringkat & SPK',
+      href: '/ranking',
+      icon: Award,
+    },
+    {
+      label: 'Kriteria & Bobot SPK',
+      href: '/kriteria',
+      icon: SlidersHorizontal,
     },
     {
       label: 'Manajemen Kandidat',
