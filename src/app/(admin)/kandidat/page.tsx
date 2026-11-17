@@ -32,6 +32,7 @@ import {
 } from '@/components/ui/dialog'
 import { ModalPsychogram } from '@/components/admin/modal-psychogram'
 import { ModalImportCandidates } from '@/components/admin/modal-import-candidates'
+import { ModalReviewAnswers } from '@/components/admin/modal-review-answers'
 
 interface CandidateSession {
     id: string
@@ -806,6 +807,9 @@ Tim Rekrutmen & HR`
                                                 <div className="flex items-center justify-end gap-2">
                                                     {/* Tombol Rapor Psikogram */}
                                                     <ModalPsychogram candidate={cand} />
+
+                                                    {/* Tombol Review Lembar Jawaban */}
+                                                    <ModalReviewAnswers candidate={cand} />
 
                                                     {/* Tombol kirim WA */}
                                                     <button

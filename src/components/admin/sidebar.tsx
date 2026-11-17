@@ -8,6 +8,74 @@ import { LayoutDashboard, Users, BookOpen, Monitor, LogOut, Award, SlidersHorizo
 export function Sidebar() {
   const pathname = usePathname()
   const router = useRouter()
+  const [userProfile, setUserProfile] = React.useState<{
+    full_name: string
+    role: string
+    email: string
+  }>({
+    full_name: 'Admin User',
+    role: 'HR Admin',
+    email: 'admin@perusahaan.com'
+  })
+
+  React.useEffect(() => {
+    const loadProfile = () => {
+      try {
+        const stored = localStorage.getItem('admin_user')
+        window.dispatchEvent(new Event('profileUpdated'))
+        if (stored) {
+          const parsed = JSON.parse(stored)
+          setUserProfile({
+            full_name: parsed.full_name || 'Admin User',
+            role: parsed.role === 'superadmin' ? 'Super Admin' : 'HR Admin',
+            email: parsed.email || 'admin@perusahaan.com',
+          })
+        }
+      } catch (e) {
+        console.error(e)
+      }
+    }
+
+    loadProfile()
+
+    // fetch data
+    const syncProfile = async () => {
+      try {
+        const token = localStorage.getItem('access_token')
+        if (!token) return
+        const res = await fetch('/api/profile', {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+        const json = await res.json()
+        if (json.success && json.data) {
+          setUserProfile({
+            full_name: json.full_name || 'Admin User',
+            role: json.role === 'superadmin' ? 'Super Admin' : 'HR Admin',
+            email: json.email || 'admin@perusahaan.com',
+          })
+          localStorage.setItem('admin_user', JSON.stringify(json.data))
+        }
+      } catch (e) {
+        console.error(e)
+      }
+    }
+
+    syncProfile()
+
+    // Listener agar sidebar otomatis update atau menyesuaikan
+    window.addEventListener('profileUpdated', loadProfile)
+    return () => window.removeEventListener('profileUpdated', loadProfile)
+  }, [])
+
+  // Fungsi pembuat 2 huruf inisial
+  const getInitials = (name: string) => {
+    if (!name) return 'AD'
+    const words = name.trim().split(' ')
+    if (words.length >= 2) {
+      return (words[0][0] + words[1][0]).toUpperCase()
+    }
+    return name.substring(0, 2).toUpperCase()
+  }
 
   const navItems = [
     {
@@ -77,11 +145,10 @@ export function Sidebar() {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-all duration-200 ${
-                  isActive
-                    ? 'bg-gradient-to-r from-indigo-600 to-indigo-500 text-white shadow-lg shadow-indigo-600/30'
-                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-                }`}
+                className={`flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-all duration-200 ${isActive
+                  ? 'bg-gradient-to-r from-indigo-600 to-indigo-500 text-white shadow-lg shadow-indigo-600/30'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+                  }`}
               >
                 <Icon className={`w-5 h-5 ${isActive ? 'text-white' : 'text-slate-400'}`} />
                 <span>{item.label}</span>
@@ -93,15 +160,21 @@ export function Sidebar() {
 
       {/* Profil HR & Tombol Logout */}
       <div className="p-3 border-t border-slate-800/80 m-3 bg-slate-900/60 rounded-xl flex items-center justify-between">
-        <div className="flex items-center gap-2.5 overflow-hidden">
-          <div className="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-indigo-400 font-bold text-xs tracking-wider shrink-0">
-            HR
+        <Link href="/profile"
+          className="flex items-center gap-2.5 overflow-hidden flex-1 group hover:opacity-90 transition-opacity"
+          title="Buka Pengaturan Profil"
+        >
+          {/* avatar dinamis */}
+          <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-indigo-600 to-indigo-500 border border-indigo-400/30 flex items-center justify-center text-white font-bold text-xs tracking-wider shrink-0 shadow-xs">
+            {getInitials(userProfile.full_name)}
           </div>
           <div className="overflow-hidden">
-            <p className="text-xs font-semibold text-white truncate">Recruitment Team</p>
-            <p className="text-[10px] text-slate-400 truncate">hr@perusahaan.com</p>
+            <p className="text-xs font-semibold text-white truncate group-hover:text-indigo-300 transition-colors">
+              {userProfile.full_name}
+            </p>
+            <p className="text-[10px] text-slate-400 truncate">{userProfile.role}</p>
           </div>
-        </div>
+        </Link>
         <button
           onClick={handleLogout}
           title="Keluar / Logout"

@@ -19,6 +19,7 @@ import {
   SPKWeightsConfig,
 } from '@/lib/spk-helper'
 import { ModalPsychogram } from '@/components/admin/modal-psychogram'
+import { ModalReviewAnswers } from '@/components/admin/modal-review-answers'
 import { Button } from '@/components/ui/button'
 
 export default function RankingSPKPage() {
@@ -401,10 +402,13 @@ export default function RankingSPKPage() {
                           </span>
                         </td>
 
-                        {/* Tombol Rapor Psikogram */}
+                        {/* Tombol Rapor & Review Jawaban */}
                         <td className="py-4 px-6 text-right">
                           {originalCand && (
-                            <ModalPsychogram candidate={originalCand} />
+                            <div className="flex items-center justify-end gap-1.5">
+                              <ModalReviewAnswers candidate={originalCand} />
+                              <ModalPsychogram candidate={originalCand} />
+                            </div>
                           )}
                         </td>
                       </tr>
