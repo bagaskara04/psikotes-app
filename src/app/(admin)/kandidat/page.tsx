@@ -1,5 +1,6 @@
 'use client'
 import React, { useState, useEffect } from 'react'
+import Link from 'next/link'
 import {
     Users,
     UserPlus,
@@ -16,8 +17,14 @@ import {
     Layers,
     Trash2,
     Download,
-    MessageCircle
+    MessageCircle,
+    Sparkles,
+    Info,
 } from 'lucide-react'
+import {
+    AllPositionPresets,
+    getPresetForPosition,
+} from '@/lib/spk-helper'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -81,6 +88,11 @@ export default function CandidateManagementPage() {
     const [copiedToken, setCopiedToken] = useState<string | null>(null)
     const [newlyCreatedLink, setNewlyCreatedLink] = useState<string | null>(null)
 
+    // Master preset posisi dari SPK dan mode posisi custom
+    const [allPositionPresets, setAllPositionPresets] = useState<AllPositionPresets | null>(null)
+    const [isCustomPosition, setIsCustomPosition] = useState(false)
+    const [customPositionName, setCustomPositionName] = useState('')
+
     const [formData, setFormData] = useState({
         full_name: '',
         email: '',
@@ -88,6 +100,19 @@ export default function CandidateManagementPage() {
         target_position: '',
         expiry_days: '3'
     })
+
+    // Muat preset posisi SPK dari localStorage
+    const loadPositionPresets = () => {
+        try {
+            const saved = localStorage.getItem('spk_position_presets')
+            if (saved) {
+                const parsed = JSON.parse(saved)
+                setAllPositionPresets(parsed)
+            }
+        } catch (e) {
+            console.error('Gagal memuat preset posisi SPK:', e)
+        }
+    }
 
     // Muat data kandidat (Api)
     const fetchCandidates = async () => {
@@ -291,11 +316,22 @@ Tim Rekrutmen & HR`
     useEffect(() => {
         fetchCandidates()
         fetchPackages()
+        loadPositionPresets()
     }, [])
 
     // Tangani pendaftaran kandidat baru
     const handleRegisterCandidate = async (e: React.FormEvent) => {
         e.preventDefault()
+
+        const finalPosition = isCustomPosition
+            ? customPositionName.trim()
+            : formData.target_position.trim()
+
+        if (!finalPosition) {
+            alert('Silakan pilih atau masukkan posisi pekerjaan untuk kandidat.')
+            return
+        }
+
         setSubmitting(true)
 
         try {
@@ -306,14 +342,14 @@ Tim Rekrutmen & HR`
                 full_name: formData.full_name,
                 email: formData.email,
                 phone_number: formData.phone_number,
-                target_position: formData.target_position,
+                target_position: finalPosition,
                 expires_at: expiryDate.toISOString(),
             }
 
             const res = await fetch('/api/candidates', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(formData),
+                body: JSON.stringify(payload),
             })
 
             const result = await res.json()
@@ -328,6 +364,8 @@ Tim Rekrutmen & HR`
                     target_position: '',
                     expiry_days: '3'
                 })
+                setIsCustomPosition(false)
+                setCustomPositionName('')
             } else {
                 alert(result.error || 'Gagal mendaftarkan kandidat')
             }
@@ -381,8 +419,35 @@ Tim Rekrutmen & HR`
         (c) => getCandidateOverallStatus(c.candidate_sessions) === 'in_progress'
     ).length
 
-    // total surasi semua paket tes
+    // total durasi semua paket tes
     const totalDuration = packages.reduce((acc, p) => acc + (p.duration_minutes || 0), 0)
+
+    // 1. Daftar posisi yang memiliki standar SPK khusus dari Kriteria & Bobot SPK
+    const spkCustomPositions = allPositionPresets?.positions
+        ? Object.keys(allPositionPresets.positions)
+        : []
+
+    // 2. Daftar posisi yang sudah ada dari database pelamar
+    const existingCandidatePositions = Array.from(
+        new Set(candidates.map((c) => c.target_position).filter(Boolean))
+    ) as string[]
+
+    // 3. Posisi pelamar yang belum memiliki konfigurasi standar SPK khusus
+    const otherPositions = existingCandidatePositions.filter(
+        (pos) => !spkCustomPositions.some((p) => p.trim().toLowerCase() === pos.trim().toLowerCase())
+    )
+
+    // 4. Posisi saran jika sistem belum memiliki data
+    const defaultPositionSuggestions = ['Frontend Developer', 'Backend Developer', 'UI/UX Designer', 'Data Analyst', 'HR Specialist']
+    const suggestionPositions = (spkCustomPositions.length === 0 && otherPositions.length === 0)
+        ? defaultPositionSuggestions
+        : []
+
+    // 5. Cek status preset posisi yang sedang dipilih saat ini di form
+    const currentSelectedPos = isCustomPosition ? customPositionName : formData.target_position
+    const activePositionPreset = currentSelectedPos
+        ? getPresetForPosition(currentSelectedPos, allPositionPresets || undefined)
+        : null
 
     return (
         <div className="space-y-8">
@@ -419,7 +484,13 @@ Tim Rekrutmen & HR`
                         open={isModalOpen}
                         onOpenChange={(open) => {
                             setIsModalOpen(open)
-                            if (!open) setNewlyCreatedLink(null)
+                            if (open) {
+                                loadPositionPresets()
+                            } else {
+                                setNewlyCreatedLink(null)
+                                setIsCustomPosition(false)
+                                setCustomPositionName('')
+                            }
                         }}>
                         <DialogTrigger asChild>
                             <Button className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-sm rounded-x1 px-4 py-2.5 flex items-center gap-2 shadow-sm shadow-indigo-600/20">
@@ -526,19 +597,132 @@ Tim Rekrutmen & HR`
                                             className="rounded-xl text-sm"
                                         />
                                     </div>
-                                    {/* Posisi yang Dilamar */}
+                                    {/* Posisi Pekerjaan (Terintegrasi Standar SPK) */}
                                     <div className="space-y-1.5">
-                                        <Label htmlFor="cand_pos" className="text-xs font-semibold text-slate-700">
-                                            Posisi Pekerjaan
-                                        </Label>
-                                        <Input
-                                            id="cand_pos"
-                                            required
-                                            placeholder="Contoh: Frontend Developer"
-                                            value={formData.target_position}
-                                            onChange={(e) => setFormData({ ...formData, target_position: e.target.value })}
-                                            className="rounded-xl text-sm"
-                                        />
+                                        <div className="flex items-center justify-between">
+                                            <Label htmlFor="cand_pos_select" className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                                                <Briefcase className="w-3.5 h-3.5 text-indigo-600" />
+                                                Posisi Pekerjaan
+                                            </Label>
+                                            <Link
+                                                href="/kriteria"
+                                                target="_blank"
+                                                className="text-[11px] text-indigo-600 hover:text-indigo-800 font-semibold hover:underline flex items-center gap-1"
+                                                title="Buka menu Kriteria & Bobot SPK di tab baru"
+                                            >
+                                                <span>Standar SPK</span>
+                                                <ExternalLink className="w-3 h-3" />
+                                            </Link>
+                                        </div>
+
+                                        <select
+                                            id="cand_pos_select"
+                                            value={isCustomPosition ? '__custom__' : formData.target_position}
+                                            onChange={(e) => {
+                                                const val = e.target.value
+                                                if (val === '__custom__') {
+                                                    setIsCustomPosition(true)
+                                                    setFormData({ ...formData, target_position: customPositionName })
+                                                } else {
+                                                    setIsCustomPosition(false)
+                                                    setFormData({ ...formData, target_position: val })
+                                                }
+                                            }}
+                                            className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-xs"
+                                        >
+                                            <option value="" disabled>-- Pilih Posisi Pekerjaan --</option>
+
+                                            {/* Grup: Posisi dengan Standar SPK Khusus */}
+                                            {spkCustomPositions.length > 0 && (
+                                                <optgroup label="✨ Standar SPK Khusus (Terkonfigurasi)">
+                                                    {spkCustomPositions.map((pos) => (
+                                                        <option key={`spk-${pos}`} value={pos}>
+                                                            {pos} (Standar Khusus)
+                                                        </option>
+                                                    ))}
+                                                </optgroup>
+                                            )}
+
+                                            {/* Grup: Posisi dari Data Pelamar Lainnya */}
+                                            {otherPositions.length > 0 && (
+                                                <optgroup label="📋 Posisi Terdaftar Lainnya (Standar Global)">
+                                                    {otherPositions.map((pos) => (
+                                                        <option key={`cand-${pos}`} value={pos}>
+                                                            {pos}
+                                                        </option>
+                                                    ))}
+                                                </optgroup>
+                                            )}
+
+                                            {/* Saran Posisi Awal */}
+                                            {suggestionPositions.length > 0 && (
+                                                <optgroup label="💡 Saran Posisi">
+                                                    {suggestionPositions.map((pos) => (
+                                                        <option key={`sug-${pos}`} value={pos}>
+                                                            {pos}
+                                                        </option>
+                                                    ))}
+                                                </optgroup>
+                                            )}
+
+                                            {/* Pilihan Menambah Posisi Baru */}
+                                            <optgroup label="➕ Opsi Baru">
+                                                <option value="__custom__">+ Tambah Posisi Baru / Ketik Manual...</option>
+                                            </optgroup>
+                                        </select>
+
+                                        {/* Input jika admin memilih Ketik Manual / Tambah Posisi Baru */}
+                                        {isCustomPosition && (
+                                            <div className="mt-2 space-y-1.5 p-2.5 bg-indigo-50/60 border border-indigo-100 rounded-xl">
+                                                <div className="flex items-center justify-between text-[11px] font-semibold text-indigo-900">
+                                                    <span>Nama Posisi Jabatan Baru:</span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setIsCustomPosition(false)
+                                                            setCustomPositionName('')
+                                                            setFormData({ ...formData, target_position: '' })
+                                                        }}
+                                                        className="text-slate-400 hover:text-slate-600 text-[10px]"
+                                                    >
+                                                        Batal
+                                                    </button>
+                                                </div>
+                                                <Input
+                                                    id="cand_pos_custom"
+                                                    required={isCustomPosition}
+                                                    placeholder="Contoh: Mobile Flutter Developer"
+                                                    value={customPositionName}
+                                                    onChange={(e) => {
+                                                        setCustomPositionName(e.target.value)
+                                                        setFormData({ ...formData, target_position: e.target.value })
+                                                    }}
+                                                    className="rounded-lg text-xs h-9 bg-white border-indigo-200 focus:ring-indigo-500"
+                                                    autoFocus
+                                                />
+                                                <p className="text-[10px] text-slate-500 flex items-center gap-1">
+                                                    <Info className="w-3 h-3 text-amber-500 shrink-0" />
+                                                    Posisi ini akan dievaluasi dengan <strong>Standar Global</strong> hingga Anda mengatur bobotnya di Kriteria SPK.
+                                                </p>
+                                            </div>
+                                        )}
+
+                                        {/* Indikator Status SPK untuk Posisi yang Dipilih */}
+                                        {!isCustomPosition && formData.target_position && (
+                                            <div className="pt-0.5">
+                                                {activePositionPreset?.isCustom ? (
+                                                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
+                                                        <Sparkles className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                                        <span>Tersinkronisasi ke <strong>Standar SPK: {activePositionPreset.presetName}</strong></span>
+                                                    </div>
+                                                ) : (
+                                                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200">
+                                                        <Info className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                                                        <span>Menggunakan <strong>Standar Penilaian Global (Default)</strong></span>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
                                     </div>
 
                                     {/*Masa Berlaku Tautan Ujian */}

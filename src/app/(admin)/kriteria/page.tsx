@@ -21,70 +21,111 @@ import {
   ArrowRight,
   Award,
   CheckCircle2,
+  Briefcase,
+  Plus,
+  Trash2,
+  Globe
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { SPKWeightsConfig, SPKThresholdsConfig } from '@/lib/spk-helper'
+import { SPKWeightsConfig, SPKThresholdsConfig, PositionSPKPreset, AllPositionPresets } from '@/lib/spk-helper'
 
 export default function KriteriaBobotPage() {
   const [packages, setPackages] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [savedSuccess, setSavedSuccess] = useState(false)
 
-  // State bobot paket tes: { [packageId]: number }
-  const [packageWeights, setPackageWeights] = useState<{ [id: string]: number }>({})
+  // posisi aktif yang sedang diedit
+  const [activePresetKey, setActivePresetKey] = useState<string>('global')
 
-  // State ambang batas kelulusan / passing grade
-  const [thresholds, setThresholds] = useState<SPKThresholdsConfig>({
-    recommended: 80,
-    considered: 65,
+  // Input untuk membuat preset prosisi baru
+  const [newPositionName, setNewPositionName] = useState('')
+  const [showAddInput, setShowAddInput] = useState(false)
+
+  // master state seluruh preset posisi
+  const [presets, setPresets] = useState<AllPositionPresets>({
+    default: {
+      position: 'default',
+      packages: {},
+      thresholds: { recommended: 70, considered: 50 },
+    },
+    positions: {},
   })
 
-  // Muat daftar paket tes dari database
+  // State yang sedang diedit
+  const [currentWeights, setCurrentWeights] = useState<{ [id: string]: number }>({})
+  const [currentThresholds, setCurrentThresholds] = useState<SPKThresholdsConfig>({
+    recommended: 70,
+    considered: 50,
+  })
+
+  // Muat daftar paket tes dan pelamar dari database
   useEffect(() => {
-    async function loadPackages() {
+    async function initData() {
       try {
-        const res = await fetch('/api/packages')
-        const json = await res.json()
-        if (json.success && json.data) {
-          const pkgs: any[] = json.data
-          setPackages(pkgs)
+        const [pkgRes, candRes] = await Promise.all([
+          fetch('/api/packages'),
+          fetch('/api/candidates')
+        ])
+        const pkgJson = await pkgRes.json()
+        const candJson = await candRes.json()
 
-          // Cek apakah ada bobot tersimpan di localStorage
-          const savedConfig = localStorage.getItem('spk_packages_config')
-          if (savedConfig) {
-            try {
-              const parsed: SPKWeightsConfig = JSON.parse(savedConfig)
-              if (parsed.packages && Object.keys(parsed.packages).length > 0) {
-                setPackageWeights(parsed.packages)
-                if (parsed.thresholds) {
-                  setThresholds({
-                    recommended: parsed.thresholds.recommended ?? 80,
-                    considered: parsed.thresholds.considered ?? 65,
-                  })
-                }
-                setLoading(false)
-                return
-              }
-            } catch (e) {
-              console.error('Error parsing saved SPK config:', e)
-            }
-          }
+        const pkgs: any[] = pkgJson.success && pkgJson.data ? pkgJson.data : []
+        const cands: any[] = candJson.success && candJson.date ? candJson.data : []
 
-          // Default initial weights: Bagi rata 100% ke semua modul paket tes
-          if (pkgs.length > 0) {
-            const initialMap: { [id: string]: number } = {}
-            const baseWeight = Math.floor(100 / pkgs.length)
-            const remainder = 100 - baseWeight * pkgs.length
+        setPackages(pkgs)
 
-            pkgs.forEach((pkg, idx) => {
-              initialMap[pkg.id] = baseWeight + (idx === 0 ? remainder : 0)
-            })
+        // buat bobot default 
+        const defaultInitialMap: { [id: string]: number } = {}
+        if (pkgs.length > 0) {
+          const base = Math.floor(100 / pkgs.length)
+          const reminder = 100 - base * pkgs.length
+          pkgs.forEach((p, idx) => {
+            defaultInitialMap[p.id] = base + (idx === 0 ? reminder : 0)
+          })
+        }
+        // ambil daftar posisi
+        const existingPositions = Array.from(
+          new Set(cands.map((c: any) => c.target_position).filter(Boolean))
+        ) as string[]
 
-            setPackageWeights(initialMap)
+        // cek data preset tersimpan
+        const savedPresets = localStorage.getItem('spk_position_presets')
+        if (savedPresets) {
+          try {
+            const parsed: AllPositionPresets = JSON.parse(savedPresets)
+            setPresets(parsed)
+            setCurrentWeights(parsed.default.packages || defaultInitialMap)
+            setCurrentThresholds(parsed.default.thresholds || { recommended: 70, considered: 50 })
+            setLoading(false)
+            return
+          } catch (e) {
+            console.error('Error parsing saved presents:', e)
           }
         }
+        // jika belum ada presets
+        const initialPositionsMap: { [key: string]: PositionSPKPreset } = {}
+        existingPositions.forEach((pos) => {
+          initialPositionsMap[pos] = {
+            position: pos,
+            packages: { ...defaultInitialMap },
+            thresholds: { recommended: 70, considered: 50 }
+          }
+        })
+
+        const initialAll: AllPositionPresets = {
+          default: {
+            position: 'default',
+            packages: defaultInitialMap,
+            thresholds: { recommended: 70, considered: 50 },
+          },
+          positions: initialPositionsMap,
+        }
+
+        setPresets(initialAll)
+        setCurrentWeights(defaultInitialMap)
+        setCurrentThresholds({ recommended: 70, considered: 50 })
       } catch (err) {
         console.error('Gagal memuat paket tes:', err)
       } finally {
@@ -92,19 +133,32 @@ export default function KriteriaBobotPage() {
       }
     }
 
-    loadPackages()
+    initData()
   }, [])
+  // Beralih preset
+  const switchPreset = (key: string) => {
+    setActivePresetKey(key)
+    setSavedSuccess(false)
+
+    if (key === 'global') {
+      setCurrentWeights(presets.default.packages || {})
+      setCurrentThresholds(presets.default.thresholds || { recommended: 70, considered: 50 })
+    } else if (presets.positions[key]) {
+      setCurrentWeights(presets.positions[key].packages || presets.default.packages || {})
+      setCurrentThresholds(presets.positions[key].thresholds || presets.default.thresholds || { recommended: 70, considered: 50 })
+    }
+  }
 
   // Hitung total akumulasi bobot paket tes
-  const totalWeight = Object.values(packageWeights).reduce((a, b) => a + Number(b || 0), 0)
+  const totalWeight = Object.values(currentWeights).reduce((a, b) => a + Number(b || 0), 0)
   const isWeightValid = totalWeight === 100
-  const isThresholdValid = thresholds.recommended > thresholds.considered && thresholds.considered >= 0
+  const isThresholdValid = currentThresholds.recommended > currentThresholds.considered && currentThresholds.considered >= 0
 
   // Handle ubah bobot per paket
-  const handlePackageWeightChange = (id: string, val: number) => {
-    setPackageWeights((prev) => ({
+  const handleWeightChange = (pkgId: string, val: number) => {
+    setCurrentWeights((prev) => ({
       ...prev,
-      [id]: Math.max(0, Math.min(100, val)),
+      [pkgId]: Math.max(0, Math.min(100, val)),
     }))
     setSavedSuccess(false)
   }
@@ -120,374 +174,481 @@ export default function KriteriaBobotPage() {
       newMap[pkg.id] = base + (idx === 0 ? remainder : 0)
     })
 
-    setPackageWeights(newMap)
+    setCurrentWeights(newMap)
     setSavedSuccess(false)
   }
+
+  // tambah preset posisi baru
+  const handleAddPositionPreset = (e: React.FormEvent) => {
+    e.preventDefault()
+    const trimmed = newPositionName.trim()
+    if (!trimmed) return
+
+    if (presets.positions[trimmed]) {
+      alert(`Preset untuk posisi "${trimmed}" sudah ada.`)
+      return
+    }
+
+    const updatedPositions = {
+      ...presets.positions,
+      [trimmed]: {
+        position: trimmed,
+        packages: { ...currentWeights },
+        thresholds: { ...currentThresholds },
+      },
+    }
+
+    const updatedAll: AllPositionPresets = {
+      ...presets,
+      positions: updatedPositions,
+    }
+
+    setPresets(updatedAll)
+    localStorage.setItem('spk_position_presets', JSON.stringify(updatedAll))
+    setActivePresetKey(trimmed)
+    setNewPositionName('')
+    setShowAddInput(false)
+    setSavedSuccess(true)
+  }
+
+  const handleDeletePositionPreset = (key: string) => {
+    if (!confirm(`Hapus stadar khusus untuk posisi "${key}" dan kembali ke Standar Global?`)) return
+
+    const updatedPositions = { ...presets.positions }
+    delete updatedPositions[key]
+
+    const updatedAll: AllPositionPresets = {
+      ...presets,
+      positions: updatedPositions,
+    }
+
+    setPresets(updatedAll)
+    localStorage.setItem('spk_position_presets', JSON.stringify(updatedAll))
+    switchPreset('global')
+  }
+
+
 
   // Simpan konfigurasi bobot & threshold
   const handleSave = () => {
     if (!isWeightValid || !isThresholdValid) return
 
-    const config: SPKWeightsConfig = {
-      packages: packageWeights,
-      thresholds: {
-        recommended: Number(thresholds.recommended),
-        considered: Number(thresholds.considered),
-      },
+    let updatedAll: AllPositionPresets
+
+    if (activePresetKey === 'global') {
+      updatedAll = {
+        ...presets,
+        default: {
+          position: 'default',
+          packages: currentWeights,
+          thresholds: currentThresholds,
+          updatedAt: new Date().toISOString(),
+        },
+      }
+
+      // simpan juga ke spk_packages_config
+      localStorage.setItem(
+        'spk_packages_config',
+        JSON.stringify({
+          packages: currentWeights,
+          thresholds: currentThresholds,
+        })
+      )
+    } else {
+      updatedAll = {
+        ...presets,
+        positions: {
+          ...presets.positions,
+          [activePresetKey]: {
+            position: activePresetKey,
+            packages: currentWeights,
+            thresholds: currentThresholds,
+            updatedAt: new Date().toISOString(),
+          },
+        },
+      }
     }
 
-    localStorage.setItem('spk_packages_config', JSON.stringify(config))
+    setPresets(updatedAll)
+    localStorage.setItem('spk_position_presets', JSON.stringify(updatedAll))
     setSavedSuccess(true)
-    setTimeout(() => setSavedSuccess(false), 4000)
   }
 
+  if (loading) {
+    return (
+      <div className="p-8 flex flex-col items-center justify-center min-h-[400px] gap-3 text-slate-400">
+        <Loader2 className="w-8 h-8 animate-spin text-indigo-600" />
+        <p className="text-xs font-medium">Memuat konfigurasi kriteria SPK...</p>
+      </div>
+    )
+  }
+
+  const isGlobal = activePresetKey === 'global'
+  const positionKeys = Object.keys(presets.positions || {})
+
   return (
-    <div className="space-y-8">
-      {/* Header Halaman */}
+    <div className="p-6 sm:p-10 max-w-6xl mx-auto space-y-8">
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-700 bg-indigo-50 px-2.5 py-0.5 rounded-full border border-indigo-200">
-              Konfigurasi Parameter SPK
+          <div className="flex items-center gap-2">
+            <span className="p-2 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-600">
+              <SlidersHorizontal className="w-5 h-5" />
             </span>
+            <h1 className="text-2xl font-black text-slate-900 tracking-tight">
+              Kriteria & Bobot SPK per Posisi
+            </h1>
           </div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-            Kriteria, Bobot & Passing Grade
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Atur bobot persentase modul tes dan tentukan batas nilai kelulusan (threshold) rekomendasi kandidat.
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">
+            Atur bobot modul psikotes dan ambang kelulusan (*passing grade*) yang disesuaikan untuk masing-masing posisi pekerjaan.
           </p>
         </div>
-
-        <div className="flex items-center gap-2.5 flex-wrap">
+        <Link href="/ranking">
           <Button
             variant="outline"
-            size="sm"
-            onClick={handleAutoBalance}
-            className="rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
+            className="rounded-xl text-xs font-bold flex items-center gap-2 text-indigo-600 border-indigo-200 hover:bg-indigo-50"
           >
-            <EqualNot className="w-3.5 h-3.5 text-slate-500" />
-            <span>Bagi Rata Bobot</span>
+            <Trophy className="w-4 h-4 text-indigo-600" />
+            <span>Lihat Hasil di Peringkat &rarr;</span>
           </Button>
-
+        </Link>
+      </div>
+      {/* Alert Sukses */}
+      {savedSuccess && (
+        <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs sm:text-sm font-semibold flex items-center justify-between animate-in fade-in duration-200">
+          <div className="flex items-center gap-2.5">
+            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+            <span>
+              Standar SPK untuk <strong>{isGlobal ? 'Standar Global (Default)' : activePresetKey}</strong> berhasil disimpan dan aktif di halaman peringkat!
+            </span>
+          </div>
           <Button
-            onClick={handleSave}
-            disabled={!isWeightValid || !isThresholdValid}
-            className={`rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all shadow-sm ${
-              savedSuccess
-                ? 'bg-emerald-600 text-white'
-                : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-indigo-600/20'
-            }`}
+            size="sm"
+            onClick={() => setSavedSuccess(false)}
+            variant="ghost"
+            className="text-emerald-700 hover:bg-emerald-100/60 text-xs h-7 px-2 rounded-lg"
           >
-            {savedSuccess ? (
-              <>
-                <Check className="w-3.5 h-3.5" />
-                <span>Tersimpan!</span>
-              </>
-            ) : (
-              <>
-                <Save className="w-3.5 h-3.5" />
-                <span>Simpan Konfigurasi</span>
-              </>
-            )}
+            Tutup
           </Button>
+        </div>
+      )}
+      {/* TAB PILIHAN POSISI JABATAN */}
+      <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/80 shadow-xs space-y-4">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <span className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+            <Briefcase className="w-3.5 h-3.5 text-slate-400" />
+            Pilih Target Posisi Jabatan:
+          </span>
+          {!showAddInput ? (
+            <button
+              onClick={() => setShowAddInput(true)}
+              className="text-xs font-bold text-indigo-600 hover:text-indigo-700 flex items-center gap-1 hover:underline"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Tambah Standar Posisi Baru</span>
+            </button>
+          ) : (
+            <form onSubmit={handleAddPositionPreset} className="flex items-center gap-2">
+              <Input
+                type="text"
+                placeholder="Nama posisi (misal: UI Designer)"
+                value={newPositionName}
+                onChange={(e) => setNewPositionName(e.target.value)}
+                autoFocus
+                className="h-8 text-xs rounded-xl w-52"
+              />
+              <Button type="submit" size="sm" className="h-8 text-xs bg-indigo-600 rounded-xl">
+                Tambah
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setShowAddInput(false)}
+                className="h-8 text-xs rounded-xl"
+              >
+                Batal
+              </Button>
+            </form>
+          )}
+        </div>
+        {/* Daftar Pill Posisi */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          {/* Tab Standar Global */}
+          <button
+            onClick={() => switchPreset('global')}
+            className={`px-4 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2 shrink-0 transition-all ${isGlobal
+              ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/25 ring-2 ring-indigo-600/20'
+              : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
+              }`}
+          >
+            <Globe className="w-3.5 h-3.5" />
+            <span>Standar Global (Default)</span>
+          </button>
+          {/* Tab Posisi-Posisi Spesifik */}
+          {positionKeys.map((posKey) => {
+            const isActive = activePresetKey === posKey
+            return (
+              <div key={posKey} className="relative group shrink-0">
+                <button
+                  onClick={() => switchPreset(posKey)}
+                  className={`px-4 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2 transition-all ${isActive
+                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/25 ring-2 ring-indigo-600/20'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80'
+                    }`}
+                >
+                  <Briefcase className="w-3.5 h-3.5" />
+                  <span>{posKey}</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-black ${isActive ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
+                      }`}
+                  >
+                    Khusus
+                  </span>
+                </button>
+              </div>
+            )
+          })}
+        </div>
+        {/* Keterangan Posisi Aktif */}
+        <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
+          <p className="text-slate-500">
+            Sedang mengedit:{' '}
+            <strong className="text-slate-900">
+              {isGlobal ? 'Standar Global (Berlaku jika posisi belum memiliki preset)' : `Posisi: ${activePresetKey}`}
+            </strong>
+          </p>
+          {!isGlobal && (
+            <button
+              onClick={() => handleDeletePositionPreset(activePresetKey)}
+              className="text-rose-600 hover:text-rose-700 font-semibold flex items-center gap-1 text-[11px]"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Hapus Preset Posisi Ini</span>
+            </button>
+          )}
         </div>
       </div>
-
-      {loading ? (
-        <div className="py-20 flex flex-col items-center justify-center text-slate-400 gap-3">
-          <Loader2 className="w-8 h-8 animate-spin text-indigo-600" />
-          <p className="text-sm font-medium">Memuat kriteria modul tes dari database...</p>
-        </div>
-      ) : (
-        <>
-          {/* Progress Bar Akumulasi Total Bobot */}
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                  <SlidersHorizontal className="w-4 h-4 text-indigo-600" />
-                  Total Akumulasi Bobot Kriteria
-                </span>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  {isWeightValid
-                    ? 'Persentase total pas 100%. Sistem siap melakukan kalkulasi perankingan.'
-                    : `Persentase saat ini ${totalWeight}%. Harus tepat 100% (selisih ${100 - totalWeight}%).`}
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <span
-                  className={`text-sm font-extrabold px-3 py-1 rounded-xl border ${
-                    isWeightValid
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                      : 'bg-rose-50 text-rose-700 border-rose-200'
-                  }`}
-                >
-                  {totalWeight}% / 100%
-                </span>
-              </div>
-            </div>
-
-            {/* Bar Visualizer */}
-            <div className="w-full bg-slate-100 rounded-full h-3 overflow-hidden flex">
-              {packages.map((pkg, idx) => {
-                const w = packageWeights[pkg.id] || 0
-                const colors = [
-                  'bg-indigo-600',
-                  'bg-purple-600',
-                  'bg-blue-600',
-                  'bg-cyan-600',
-                  'bg-violet-600',
-                ]
-                const color = colors[idx % colors.length]
-
-                return (
-                  <div
-                    key={pkg.id}
-                    className={`h-full transition-all duration-300 ${color}`}
-                    style={{ width: `${w}%` }}
-                    title={`${pkg.title}: ${w}%`}
-                  />
-                )
-              })}
-            </div>
+      {/* FORM PENGATURAN BOBOT PAKET TES */}
+      <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-xs space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+              <Layers className="w-5 h-5 text-indigo-600" />
+              Bobot Modul Tes untuk Posisi Ini
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Tentukan porsi pengaruh masing-masing modul tes terhadap penilaian akhir SPK ($V_i$). Total bobot harus tepat 100%.
+            </p>
           </div>
-
-          {/* Grid Kartu Pengaturan Kriteria per Modul Tes */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {packages.map((pkg, idx) => {
-              const currentWeight = packageWeights[pkg.id] ?? 0
-              const isDISC = pkg.category === 'Kepribadian'
-
-              return (
-                <div
-                  key={pkg.id}
-                  className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm flex flex-col justify-between space-y-4 hover:border-slate-300 transition-colors"
-                >
-                  <div>
-                    {/* Header Kartu */}
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center gap-2">
-                        <span className="w-6 h-6 rounded-lg bg-indigo-50 text-indigo-700 font-bold text-xs flex items-center justify-center border border-indigo-200">
-                          C{idx + 1}
-                        </span>
-                        <span className="text-xs font-bold text-slate-900">{pkg.title}</span>
-                      </div>
-
-                      {/* Sifat Kriteria */}
-                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                        Sifat: BENEFIT
-                      </span>
-                    </div>
-
-                    <p className="text-xs text-slate-500 leading-relaxed min-h-[2.5rem]">
-                      {pkg.description || 'Modul asesmen evaluasi kompetensi kandidat.'}
-                    </p>
-
-                    {/* Penjelasan Formula */}
-                    <div className="mt-3 bg-slate-50 border border-slate-100 rounded-xl p-3 text-[11px] text-slate-600 space-y-1">
-                      <div className="flex justify-between">
-                        <span className="text-slate-400">Kategori:</span>
-                        <span className="font-semibold text-slate-700">{pkg.category}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-400">Metode Pengukuran:</span>
-                        <span className="font-semibold text-slate-700">
-                          {isDISC ? 'Job-Role Match (D/I/S/C)' : 'Akurasi Jawaban (0–100%)'}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-400">Jumlah Soal / Durasi:</span>
-                        <span className="font-semibold text-slate-700">
-                          {pkg.question_count} Soal • {pkg.duration_minutes} Menit
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Input Bobot */}
-                  <div className="pt-2 border-t border-slate-100">
-                    <div className="flex items-center justify-between gap-4">
-                      <Label
-                        htmlFor={`weight-${pkg.id}`}
-                        className="text-xs font-bold text-slate-800"
-                      >
-                        Bobot Persentase:
-                      </Label>
-                      <div className="flex items-center gap-2 w-32">
-                        <Input
-                          id={`weight-${pkg.id}`}
-                          type="number"
-                          min={0}
-                          max={100}
-                          value={currentWeight}
-                          onChange={(e) =>
-                            handlePackageWeightChange(pkg.id, Number(e.target.value))
-                          }
-                          className="rounded-xl text-center font-bold text-sm h-9"
-                        />
-                        <span className="text-xs font-bold text-slate-500">%</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-
-          {/* KARTU PENGATURAN AMBANG BATAS (THRESHOLD / PASSING GRADE) */}
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-4">
-              <div>
-                <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                  <Award className="w-4 h-4 text-amber-500" />
-                  Standar Kelulusan & Ambang Batas Rekomendasi (Passing Grade)
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Tentukan batas minimum nilai preferensi akhir SPK (Vi) untuk mengelompokkan rekomendasi pelamar.
-                </p>
-              </div>
-              {!isThresholdValid && (
-                <span className="text-xs font-bold text-rose-600 bg-rose-50 px-3 py-1 rounded-full border border-rose-200">
-                  ⚠️ Batas Prioritas harus lebih besar dari Dipertimbangkan
-                </span>
+          <div className="flex items-center gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleAutoBalance}
+              className="rounded-xl text-xs font-semibold text-slate-700 border-slate-200 hover:bg-slate-50"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
+              <span>Bagi Rata (100%)</span>
+            </Button>
+            {/* Indikator Total Bobot */}
+            <div
+              className={`px-3.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 ${isWeightValid
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : 'bg-rose-50 text-rose-700 border-rose-200'
+                }`}
+            >
+              <span>Total: {totalWeight}%</span>
+              {isWeightValid ? (
+                <Check className="w-3.5 h-3.5 text-emerald-600" />
+              ) : (
+                <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
               )}
             </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {/* Threshold 1: Prioritas Wawancara / Disarankan */}
-              <div className="p-4 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-emerald-800 flex items-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                    Prioritas Wawancara (Disarankan)
-                  </span>
-                  <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded">
-                    Lolos
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-600">
-                  Kandidat dengan skor akhir SPK di atas ambang ini dinyatakan sangat direkomendasikan.
-                </p>
-                <div className="flex items-center justify-between pt-1">
-                  <Label htmlFor="th-rec" className="text-xs font-bold text-slate-700">
-                    Nilai Minimal (Vi):
-                  </Label>
-                  <div className="flex items-center gap-1.5 w-24">
-                    <Input
-                      id="th-rec"
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={thresholds.recommended}
-                      onChange={(e) =>
-                        setThresholds({
-                          ...thresholds,
-                          recommended: Number(e.target.value),
-                        })
-                      }
-                      className="rounded-xl text-center font-bold text-sm h-9 bg-white border-emerald-300"
-                    />
-                    <span className="text-xs font-bold text-slate-500">%</span>
+          </div>
+        </div>
+        {/* Grid Kartu Paket Tes */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {packages.map((pkg) => {
+            const weightVal = currentWeights[pkg.id] ?? 0
+            const isPersonality = pkg.category === 'Kepribadian'
+            return (
+              <div
+                key={pkg.id}
+                className="p-5 rounded-2xl border border-slate-200/80 bg-slate-50/50 hover:bg-white hover:border-indigo-200 hover:shadow-xs transition-all space-y-4 flex flex-col justify-between"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2 mb-2">
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider ${isPersonality
+                        ? 'bg-purple-100 text-purple-800'
+                        : pkg.category === 'Technical'
+                          ? 'bg-blue-100 text-blue-800'
+                          : 'bg-indigo-100 text-indigo-800'
+                        }`}
+                    >
+                      {pkg.category}
+                    </span>
+                    <span className="text-[11px] text-slate-400 font-medium">
+                      {pkg.question_count || 0} Soal
+                    </span>
                   </div>
+                  <h3 className="font-bold text-slate-900 text-sm leading-snug">{pkg.title}</h3>
+                  <p className="text-xs text-slate-500 mt-1 line-clamp-2">{pkg.description}</p>
                 </div>
-              </div>
-
-              {/* Threshold 2: Dipertimbangkan */}
-              <div className="p-4 rounded-xl bg-blue-50/60 border border-blue-200 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-blue-800 flex items-center gap-1.5">
-                    <HelpCircle className="w-4 h-4 text-blue-600" />
-                    Dipertimbangkan (Cadangan)
-                  </span>
-                  <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 bg-blue-100 text-blue-800 rounded">
-                    Review
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-600">
-                  Kandidat memenuhi syarat dasar namun membutuhkan pertimbangan khusus dari user.
-                </p>
-                <div className="flex items-center justify-between pt-1">
-                  <Label htmlFor="th-con" className="text-xs font-bold text-slate-700">
-                    Nilai Minimal (Vi):
-                  </Label>
-                  <div className="flex items-center gap-1.5 w-24">
-                    <Input
-                      id="th-con"
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={thresholds.considered}
-                      onChange={(e) =>
-                        setThresholds({
-                          ...thresholds,
-                          considered: Number(e.target.value),
-                        })
-                      }
-                      className="rounded-xl text-center font-bold text-sm h-9 bg-white border-blue-300"
-                    />
-                    <span className="text-xs font-bold text-slate-500">%</span>
+                <div className="pt-3 border-t border-slate-200/60">
+                  <div className="flex items-center justify-between mb-1.5">
+                    <Label className="text-xs font-bold text-slate-700">Bobot Modul:</Label>
+                    <span className="text-sm font-extrabold text-indigo-600">{weightVal}%</span>
                   </div>
+                  {/* Range Slider */}
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="1"
+                    value={weightVal}
+                    onChange={(e) => handleWeightChange(pkg.id, Number(e.target.value))}
+                    className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600"
+                  />
                 </div>
               </div>
-
-              {/* Threshold 3: Tidak Disarankan */}
-              <div className="p-4 rounded-xl bg-rose-50/60 border border-rose-200 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-rose-800 flex items-center gap-1.5">
-                    <AlertCircle className="w-4 h-4 text-rose-600" />
-                    Tidak Disarankan
-                  </span>
-                  <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 bg-rose-100 text-rose-800 rounded">
-                    Gagal
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-600">
-                  Kandidat dengan skor di bawah ambang {thresholds.considered}%.
-                </p>
-                <div className="pt-2">
-                  <span className="text-xs font-semibold text-rose-700 bg-rose-100/80 px-2.5 py-1 rounded-lg block text-center">
-                    Skor Akhir &lt; {thresholds.considered}%
-                  </span>
-                </div>
+            )
+          })}
+        </div>
+      </div>
+      {/* FORM AMBANG BATAS KELULUSAN (PASSING GRADE) */}
+      <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-xs space-y-6">
+        <div>
+          <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+            <Award className="w-5 h-5 text-indigo-600" />
+            Standar Kelulusan & Ambang Batas Rekomendasi (Passing Grade)
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Tentukan batas minimum nilai preferensi akhir SPK ($V_i$) khusus untuk pelamar posisi <strong>{isGlobal ? 'Standar Global' : activePresetKey}</strong>.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          {/* Card Prioritas Wawancara */}
+          <div className="p-5 rounded-2xl border-2 border-emerald-200 bg-emerald-50/40 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-emerald-800 flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                Prioritas Wawancara
+              </span>
+              <span className="text-[10px] font-black text-emerald-700 bg-emerald-200/80 px-2 py-0.5 rounded">
+                LOLOS
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-600">
+              Kandidat dengan skor akhir SPK di atas ambang ini dinyatakan sangat direkomendasikan.
+            </p>
+            <div className="pt-2 flex items-center gap-2">
+              <Label className="text-xs font-semibold text-slate-700 shrink-0">Nilai Minimal ($V_i$):</Label>
+              <div className="flex items-center gap-1">
+                <Input
+                  type="number"
+                  min="0"
+                  max="100"
+                  value={currentThresholds.recommended}
+                  onChange={(e) =>
+                    setCurrentThresholds({
+                      ...currentThresholds,
+                      recommended: Number(e.target.value),
+                    })
+                  }
+                  className="h-8 w-20 text-xs font-bold rounded-xl border-emerald-300 text-center"
+                />
+                <span className="text-xs font-bold text-slate-600">%</span>
               </div>
             </div>
           </div>
-
-          {/* Banner Informasi Sistem Anti-Cheat Lockout */}
-          <div className="bg-amber-50 border border-amber-200/80 rounded-2xl p-5 flex items-start gap-3.5">
-            <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0 mt-0.5">
-              <ShieldCheck className="w-5 h-5" />
+          {/* Card Dipertimbangkan */}
+          <div className="p-5 rounded-2xl border-2 border-blue-200 bg-blue-50/40 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-blue-800 flex items-center gap-1.5">
+                <HelpCircle className="w-4 h-4 text-blue-600" />
+                Dipertimbangkan
+              </span>
+              <span className="text-[10px] font-black text-blue-700 bg-blue-200/80 px-2 py-0.5 rounded">
+                REVIEW
+              </span>
             </div>
-            <div>
-              <h4 className="text-xs font-bold text-amber-900">
-                Integritas Anti-Cheat: Sistem 3-Strike Auto-Lockout
-              </h4>
-              <p className="text-[11px] text-amber-700 mt-0.5 leading-relaxed">
-                Integritas tidak lagi dijadikan persentase bobot SPK. Sebagai gantinya, sistem ujian menerapkan aturan batas toleransi: 
-                kandidat yang terdeteksi berpindah tab sebanyak <strong>3 kali</strong> akan langsung <strong>dikunci dan diselesaikan secara paksa</strong> serta otomatis ditandai sebagai <strong>Tidak Disarankan (Diskualifikasi)</strong> tanpa memandang nilai tesnya.
-              </p>
+            <p className="text-[11px] text-slate-600">
+              Kandidat memenuhi syarat dasar namun membutuhkan pertimbangan khusus dari tim user.
+            </p>
+            <div className="pt-2 flex items-center gap-2">
+              <Label className="text-xs font-semibold text-slate-700 shrink-0">Nilai Minimal ($V_i$):</Label>
+              <div className="flex items-center gap-1">
+                <Input
+                  type="number"
+                  min="0"
+                  max="100"
+                  value={currentThresholds.considered}
+                  onChange={(e) =>
+                    setCurrentThresholds({
+                      ...currentThresholds,
+                      considered: Number(e.target.value),
+                    })
+                  }
+                  className="h-8 w-20 text-xs font-bold rounded-xl border-blue-300 text-center"
+                />
+                <span className="text-xs font-bold text-slate-600">%</span>
+              </div>
             </div>
           </div>
-
-          {/* Banner Menuju Halaman Perankingan */}
-          <div className="bg-gradient-to-r from-indigo-900 to-slate-900 text-white rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg shadow-indigo-950/20">
-            <div>
-              <h3 className="font-bold text-base">Ingin Melihat Dampak Bobot & Passing Grade?</h3>
-              <p className="text-xs text-indigo-200 mt-1">
-                Kunjungi halaman Peringkat SPK untuk melihat podium Top 3 dan tabel status rekomendasi kandidat berdasarkan aturan ini.
-              </p>
+          {/* Card Tidak Disarankan */}
+          <div className="p-5 rounded-2xl border-2 border-rose-200 bg-rose-50/40 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-rose-800 flex items-center gap-1.5">
+                <AlertCircle className="w-4 h-4 text-rose-600" />
+                Tidak Disarankan
+              </span>
+              <span className="text-[10px] font-black text-rose-700 bg-rose-200/80 px-2 py-0.5 rounded">
+                GAGAL
+              </span>
             </div>
-            <Link href="/ranking">
-              <Button className="bg-white hover:bg-slate-100 text-indigo-950 font-bold text-xs rounded-xl px-4 py-2 flex items-center gap-2 shrink-0">
-                <span>Buka Leaderboard SPK</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Button>
-            </Link>
+            <p className="text-[11px] text-slate-600">
+              Kandidat dengan skor di bawah ambang {currentThresholds.considered}%.
+            </p>
+            <div className="pt-3 text-center">
+              <span className="text-xs font-bold text-rose-700 bg-rose-100/70 px-3 py-1 rounded-xl">
+                Skor Akhir &lt; {currentThresholds.considered}%
+              </span>
+            </div>
           </div>
-        </>
-      )}
+        </div>
+      </div>
+      {/* FOOTER AKSI SIMPAN */}
+      <div className="p-4 rounded-3xl bg-slate-900 text-white flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xl">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-indigo-600 flex items-center justify-center shrink-0">
+            <Sparkles className="w-5 h-5 text-white" />
+          </div>
+          <div>
+            <p className="text-xs font-bold">
+              Konfigurasi untuk {isGlobal ? 'Standar Global (Default)' : `Posisi: ${activePresetKey}`}
+            </p>
+            <p className="text-[11px] text-slate-400">
+              {!isWeightValid
+                ? 'Total bobot harus tepat 100% sebelum dapat disimpan.'
+                : !isThresholdValid
+                  ? 'Nilai Prioritas Wawancara harus lebih besar dari Dipertimbangkan.'
+                  : 'Siap diterapkan secara otomatis ke tabel peringkat.'}
+            </p>
+          </div>
+        </div>
+        <Button
+          onClick={handleSave}
+          disabled={!isWeightValid || !isThresholdValid}
+          className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl px-6 py-2.5 h-auto flex items-center gap-2 shadow-lg shadow-indigo-600/30"
+        >
+          <Save className="w-4 h-4" />
+          <span>Simpan Standar Posisi Ini</span>
+        </Button>
+      </div>
     </div>
   )
+
 }

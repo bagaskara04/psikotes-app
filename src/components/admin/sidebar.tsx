@@ -22,7 +22,6 @@ export function Sidebar() {
     const loadProfile = () => {
       try {
         const stored = localStorage.getItem('admin_user')
-        window.dispatchEvent(new Event('profileUpdated'))
         if (stored) {
           const parsed = JSON.parse(stored)
           setUserProfile({
@@ -38,7 +37,7 @@ export function Sidebar() {
 
     loadProfile()
 
-    // fetch data
+    // fetch data terbaru dari /api/profile
     const syncProfile = async () => {
       try {
         const token = localStorage.getItem('access_token')
@@ -48,12 +47,13 @@ export function Sidebar() {
         })
         const json = await res.json()
         if (json.success && json.data) {
+          const d = json.data
           setUserProfile({
-            full_name: json.full_name || 'Admin User',
-            role: json.role === 'superadmin' ? 'Super Admin' : 'HR Admin',
-            email: json.email || 'admin@perusahaan.com',
+            full_name: d.full_name || 'Admin User',
+            role: d.role === 'superadmin' ? 'Super Admin' : 'HR Admin',
+            email: d.email || 'admin@perusahaan.com',
           })
-          localStorage.setItem('admin_user', JSON.stringify(json.data))
+          localStorage.setItem('admin_user', JSON.stringify(d))
         }
       } catch (e) {
         console.error(e)

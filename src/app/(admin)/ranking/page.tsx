@@ -12,11 +12,18 @@ import {
   ArrowRight,
   ShieldCheck,
   ShieldAlert,
+  Briefcase,
+  Layers,
+  Sparkles,
+  Info,
+  Download
 } from 'lucide-react'
 import {
   calculateCandidateSPKWithPackages,
   SPKResult,
   SPKWeightsConfig,
+  AllPositionPresets,
+  getPresetForPosition,
 } from '@/lib/spk-helper'
 import { ModalPsychogram } from '@/components/admin/modal-psychogram'
 import { ModalReviewAnswers } from '@/components/admin/modal-review-answers'
@@ -30,12 +37,13 @@ export default function RankingSPKPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [loading, setLoading] = useState(true)
 
-  // State Bobot per Paket Soal Database (Murni 100% Bobot Paket)
+  // Master State Preset Posisi SPK
+  const [allPositionPresets, setAllPositionPresets] = useState<AllPositionPresets | undefined>(undefined)
   const [weightsConfig, setWeightsConfig] = useState<SPKWeightsConfig>({
     packages: {},
   })
 
-  // 1. Muat paket tes dan kandidat
+  // 1. Muat paket tes, kandidat, dan preset posisi dari database/localStorage
   const loadData = async () => {
     try {
       const [candRes, pkgRes] = await Promise.all([
@@ -52,21 +60,31 @@ export default function RankingSPKPage() {
       setCandidates(candData)
       setPackages(pkgData)
 
-      // Cek apakah ada bobot tersimpan di localStorage dari menu /kriteria
+      // Muat preset posisi dari localStorage
+      const savedPresets = localStorage.getItem('spk_position_presets')
+      if (savedPresets) {
+        try {
+          const parsed: AllPositionPresets = JSON.parse(savedPresets)
+          setAllPositionPresets(parsed)
+        } catch (e) {
+          console.error('Error parsing SPK position presets:', e)
+        }
+      }
+
+      // Muat bobot global fallback jika ada
       const saved = localStorage.getItem('spk_packages_config')
       if (saved) {
         try {
           const parsed = JSON.parse(saved)
           if (parsed.packages && Object.keys(parsed.packages).length > 0) {
             setWeightsConfig(parsed)
-            return
           }
         } catch (e) {
-          console.error('Error parsing SPK config:', e)
+          console.error(e)
         }
       }
 
-      // Default jika belum ada yang disimpan: bagi rata 100% ke semua paket tes
+      // Default bagi rata 100% jika belum ada konfigurasi
       if (pkgData.length > 0) {
         const initialMap: { [id: string]: number } = {}
         const base = Math.floor(100 / pkgData.length)
@@ -91,7 +109,7 @@ export default function RankingSPKPage() {
     loadData()
   }, [])
 
-  // 2. Kalkulasi Perankingan Real-time saat data, filter, atau bobot berubah
+  // 2. Kalkulasi Perankingan Real-time saat data, filter, atau preset posisi berubah
   useEffect(() => {
     if (packages.length === 0) return
 
@@ -100,10 +118,15 @@ export default function RankingSPKPage() {
       (c.candidate_sessions || []).some((s: any) => s.status === 'completed')
     )
 
-    // Jalankan algoritma SPK berbasis paket soal database
-    let evaluated = completedCandidates.map((c) =>
-      calculateCandidateSPKWithPackages(c, packages, weightsConfig)
-    )
+    // Evaluasi tiap kandidat dengan preset posisi yang sesuai
+    let evaluated = completedCandidates.map((c) => {
+      const { config: positionConfig } = getPresetForPosition(
+        c.target_position,
+        allPositionPresets,
+        weightsConfig.packages
+      )
+      return calculateCandidateSPKWithPackages(c, packages, positionConfig)
+    })
 
     // Filter berdasarkan Posisi
     if (selectedPosition !== 'all') {
@@ -121,21 +144,100 @@ export default function RankingSPKPage() {
       )
     }
 
-    // Urutkan berdasarkan Skor Akhir SPK (Tertinggi -> Terendah)
+    // Urutkan berdasarkan Skor Akhir SPK (Vi) tertinggi -> terendah
     evaluated.sort((a, b) => b.finalScore - a.finalScore)
 
-    // Berikan Ranking 1, 2, 3...
-    evaluated.forEach((item, idx) => {
-      item.rank = idx + 1
-    })
+    // Berikan peringkat 1, 2, 3...
+    evaluated = evaluated.map((item, idx) => ({
+      ...item,
+      rank: idx + 1,
+    }))
 
     setRankedList(evaluated)
-  }, [candidates, packages, weightsConfig, selectedPosition, searchQuery])
+  }, [candidates, packages, allPositionPresets, weightsConfig, selectedPosition, searchQuery])
 
   // Ambil list unik target posisi untuk dropdown filter
   const positions = Array.from(
     new Set(candidates.map((c) => c.target_position).filter(Boolean))
-  )
+  ) as string[]
+
+  // Info preset yang aktif jika posisi difilter
+  const activePresetInfo =
+    selectedPosition !== 'all'
+      ? getPresetForPosition(selectedPosition, allPositionPresets, weightsConfig.packages)
+      : null
+
+  const handleExportSPK = () => {
+    if (rankedList.length === 0) {
+      alert('Tidak ada data peringkat untuk diekspor.')
+      return
+    }
+
+    const posLabel = selectedPosition !== 'all' ? selectedPosition : 'Semua Posisi Jabatan'
+    const dateStr = new Date().toLocaleDateString('id-ID', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric'
+    })
+
+    const headers = [
+      'Peringkat',
+      'Nama Kandidat',
+      'Email',
+      'Posisi Dilamar',
+      'Karakter Dominan DISC',
+      'Kecocokan Karakter (%)',
+      'Integritas (Pindah Tab)',
+      'Skor Akhir SPK (Vi)',
+      'Status Rekomendasi',
+      'Standar Penilaian SPK'
+    ]
+
+    const rows = rankedList.map((item) => {
+      const presetInfo = getPresetForPosition(
+        item.targetPosition,
+        allPositionPresets,
+        weightsConfig.packages
+      )
+      return [
+        `"#${item.rank}"`,
+        `"${(item.fullName || '').replace(/"/g, '""')}"`,
+        `"${(item.email || '').replace(/"/g, '""')}"`,
+        `"${(item.targetPosition || '-').replace(/"/g, '""')}"`,
+        `"${item.discDominant ? `${item.discDominant} (Ideal: ${item.discIdeal || '-'})` : '-'}"`,
+        `"${item.discMatchScore}%"`,
+        `"${item.tabSwitchCount}x Pelanggaran"`,
+        `"${item.finalScore}%"`,
+        `"${item.recommendation.status}"`,
+        `"${presetInfo.isCustom ? `Standar Khusus (${presetInfo.presetName})` : 'Standar Global'}"`
+      ]
+    })
+
+    const metadata = [
+      ['"REKAPITULASI HASIL PERINGKAT & SPK SELEKSI KANDIDAT"'],
+      [`"Filter Posisi: ${posLabel}"`],
+      [`"Tanggal Cetak: ${dateStr}"`],
+      [`"Total Kandidat Terperingkat: ${rankedList.length}"`],
+      []
+    ]
+
+    const csvContent =
+      metadata.map((m) => m.join(',')).join('\n') + '\n' +
+      headers.join(',') + '\n' +
+      rows.map((r) => r.join(',')).join('\n')
+
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    const cleanPosName = selectedPosition !== 'all' ? selectedPosition.replace(/[^a-zA-Z0-9]/g, '_') : 'Semua_Posisi'
+    link.href = url
+    link.download = `Rekap_SPK_${cleanPosName}_${new Date().toISOString().slice(0, 10)}.csv`
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url)
+  }
+
 
   // Top 3 Podium
   const top1 = rankedList[0]
@@ -149,27 +251,85 @@ export default function RankingSPKPage() {
         <div>
           <div className="flex items-center gap-2 mb-1">
             <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-700 bg-indigo-50 px-2.5 py-0.5 rounded-full border border-indigo-200">
-              Sistem Pendukung Keputusan (SAW)
+              Sistem Pendukung Keputusan (SAW Multi-Kriteria)
             </span>
           </div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
             Peringkat Kandidat & Rekomendasi
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Hasil evaluasi multi-kriteria berbasis akumulasi bobot paket tes database.
+            Hasil evaluasi multi-kriteria berbasis bobot paket tes yang disesuaikan per posisi jabatan.
           </p>
         </div>
 
-        {/* Tombol Atur Bobot */}
-        <Link href="/kriteria">
+        {/* Tombol Aksi Header: Export & Atur Bobot */}
+        <div className="flex items-center gap-2.5 flex-wrap">
           <Button
+            type="button"
             variant="outline"
-            className="rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 border-slate-300 flex items-center gap-2"
+            onClick={handleExportSPK}
+            className="rounded-xl text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border-slate-300 flex items-center gap-2 shadow-xs"
           >
-            <SlidersHorizontal className="w-4 h-4 text-indigo-600" />
-            <span>Konfigurasi Bobot SPK</span>
+            <Download className="w-4 h-4 text-emerald-600" />
+            <span>Export Rekap SPK (Excel)</span>
           </Button>
-        </Link>
+
+          <Link href="/kriteria">
+            <Button
+              variant="outline"
+              className="rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 border-slate-300 flex items-center gap-2"
+            >
+              <SlidersHorizontal className="w-4 h-4 text-indigo-600" />
+              <span>Konfigurasi Standar Posisi SPK</span>
+            </Button>
+          </Link>
+        </div>
+      </div>
+
+      {/* FILTER BAR: Dropdown Posisi & Info Standar Aktif */}
+      <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+            <Filter className="w-4 h-4" />
+          </div>
+          <div>
+            <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+              Filter Posisi Pekerjaan
+            </label>
+            <select
+              value={selectedPosition}
+              onChange={(e) => setSelectedPosition(e.target.value)}
+              className="mt-0.5 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            >
+              <option value="all">Semua Posisi Jabatan</option>
+              {positions.map((pos) => (
+                <option key={pos} value={pos}>
+                  {pos}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Banner Keterangan Preset Aktif */}
+        {activePresetInfo ? (
+          <div className="p-3 rounded-2xl bg-indigo-50/70 border border-indigo-200/80 text-xs flex items-center gap-2.5">
+            <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />
+            <div>
+              <span className="font-bold text-indigo-900">
+                Standar Aktif: {activePresetInfo.presetName}
+              </span>
+              <p className="text-[11px] text-indigo-700 mt-0.5">
+                Passing Grade: Prioritas &ge; {activePresetInfo.config.thresholds?.recommended}%, Dipertimbangkan &ge; {activePresetInfo.config.thresholds?.considered}%
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/70 text-xs text-slate-500 flex items-center gap-2">
+            <Info className="w-4 h-4 text-slate-400 shrink-0" />
+            <span>Masing-masing kandidat dinilai otomatis berdasarkan standar posisi mereka.</span>
+          </div>
+        )}
       </div>
 
       {loading ? (
@@ -304,22 +464,23 @@ export default function RankingSPKPage() {
 
                     {/* Kolom Dinamis Berdasarkan Paket Tes di Database */}
                     {packages.map((pkg) => {
-                      const w = weightsConfig.packages[pkg.id] ?? 0
+                      const displayWeight = activePresetInfo
+                        ? activePresetInfo.config.packages[pkg.id] ?? 0
+                        : weightsConfig.packages[pkg.id] ?? 0
+
                       return (
                         <th key={pkg.id} className="py-3.5 px-6 text-center">
-                          {pkg.title} ({w}%)
+                          {pkg.title} ({displayWeight}%)
                         </th>
                       )
                     })}
 
                     {/* Kolom Status Integritas (Monitoring Saja, Bukan Bobot SPK) */}
-                    <th className="py-3.5 px-6 text-center">
-                      Status Anti-Cheat
-                    </th>
+                    <th className="py-3.5 px-6 text-center">Status Anti-Cheat</th>
 
                     <th className="py-3.5 px-6 text-center">Skor Akhir SPK</th>
                     <th className="py-3.5 px-6 text-center">Rekomendasi</th>
-                    <th className="py-3.5 px-6 text-right">Rapor</th>
+                    <th className="py-3.5 px-6 text-right">Rapor & Jawaban</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs text-slate-700">
@@ -331,15 +492,14 @@ export default function RankingSPKPage() {
                         {/* Peringkat */}
                         <td className="py-4 px-6 text-center">
                           <span
-                            className={`w-7 h-7 rounded-lg inline-flex items-center justify-center font-bold text-xs ${
-                              item.rank === 1
-                                ? 'bg-amber-400 text-slate-950 font-black'
-                                : item.rank === 2
+                            className={`w-7 h-7 rounded-lg inline-flex items-center justify-center font-bold text-xs ${item.rank === 1
+                              ? 'bg-amber-400 text-slate-950 font-black'
+                              : item.rank === 2
                                 ? 'bg-slate-200 text-slate-800'
                                 : item.rank === 3
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-slate-100 text-slate-600'
-                            }`}
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-slate-100 text-slate-600'
+                              }`}
                           >
                             #{item.rank}
                           </span>
@@ -372,13 +532,12 @@ export default function RankingSPKPage() {
                         {/* Status Integritas (Anti-Cheat Log) */}
                         <td className="py-4 px-6 text-center">
                           <span
-                            className={`font-semibold text-xs px-2.5 py-1 rounded-full border ${
-                              item.tabSwitchCount >= 3
-                                ? 'bg-rose-50 text-rose-700 border-rose-200'
-                                : item.tabSwitchCount > 0
+                            className={`font-semibold text-xs px-2.5 py-1 rounded-full border ${item.tabSwitchCount >= 3
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              : item.tabSwitchCount > 0
                                 ? 'bg-amber-50 text-amber-700 border-amber-200'
                                 : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            }`}
+                              }`}
                           >
                             {item.tabSwitchCount >= 3
                               ? '3/3 (Terkunci)'

@@ -91,8 +91,201 @@ export function ModalPsychogram({ candidate }: ModalPsychogramProps) {
 
     const recommendation = getRecommendation()
 
+    // Fungsi Cetak / Unduh Dokumen Rapor Resmi ke format PDF (A4)
     const handlePrint = () => {
-        window.print()
+        const printWindow = window.open('', '_blank', 'width=950,height=900')
+        if (!printWindow) {
+            window.print()
+            return
+        }
+
+        const companyName = (typeof window !== 'undefined' && localStorage.getItem('company_name')) || 'PT Green Energi Utama'
+        const examDate = new Date(candidate.created_at || Date.now()).toLocaleDateString('id-ID', {
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric'
+        })
+        const printDate = new Date().toLocaleDateString('id-ID', {
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit'
+        })
+
+        const html = `
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <title>Rapor Psikogram - ${candidate.full_name}</title>
+  <style>
+      @page { size: A4 portrait; margin: 12mm 15mm; }
+    * { box-sizing: border-box; }
+    body { font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif; color: #0f172a; margin: 0; padding: 0; font-size: 11.5px; line-height: 1.5; background: #fff; }
+    .header { border-bottom: 2.5px solid #4338ca; padding-bottom: 12px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: flex-end; }
+    .brand { font-size: 19px; font-weight: 800; color: #1e1b4b; letter-spacing: -0.3px; }
+    .doc-type { font-size: 11px; text-transform: uppercase; font-weight: 700; color: #4338ca; margin-top: 3px; }
+    .doc-id { text-align: right; font-size: 10px; color: #64748b; }
+    .badge { display: inline-block; padding: 3px 9px; border-radius: 4px; font-weight: 700; font-size: 10px; text-transform: uppercase; }
+    .badge-success { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+    .badge-warn { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+    .badge-danger { background: #fff1f2; color: #be123c; border: 1px solid #fecdd3; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
+    .card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; }
+    .card-title { font-size: 10.5px; font-weight: 700; color: #475569; text-transform: uppercase; margin-bottom: 8px; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px; }
+    .row { display: flex; justify-content: space-between; padding: 2.5px 0; font-size: 11px; }
+    .label { color: #64748b; font-weight: 500; }
+    .val { font-weight: 700; color: #0f172a; text-align: right; }
+    .disc-container { margin: 14px 0; padding: 14px; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; }
+    .disc-bars { display: flex; gap: 14px; margin-top: 10px; }
+    .disc-bar-col { flex: 1; text-align: center; }
+    .bar-bg { height: 95px; background: #f1f5f9; border-radius: 6px; display: flex; align-items: flex-end; overflow: hidden; border: 1px solid #e2e8f0; }
+    .bar-fill { width: 100%; border-radius: 5px 5px 0 0; }
+    .bar-fill-D { background: #ef4444; }
+    .bar-fill-I { background: #f59e0b; }
+    .bar-fill-S { background: #10b981; }
+    .bar-fill-C { background: #3b82f6; }
+    .disc-label { font-weight: 800; font-size: 13px; margin-top: 6px; }
+    .disc-val { font-size: 10px; color: #64748b; font-weight: 600; }
+    .table-scores { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 11px; }
+    .table-scores th { background: #f1f5f9; padding: 6px 10px; text-align: left; font-weight: 700; border: 1px solid #cbd5e1; color: #334155; }
+    .table-scores td { padding: 6px 10px; border: 1px solid #e2e8f0; }
+    .signatures { margin-top: 30px; display: flex; justify-content: space-between; page-break-inside: avoid; }
+    .sign-box { text-align: center; width: 220px; }
+    .sign-line { margin-top: 55px; border-top: 1px solid #0f172a; font-weight: 700; padding-top: 4px; font-size: 11px; }
+    .footer-note { margin-top: 24px; text-align: center; font-size: 9.5px; color: #94a3b8; border-top: 1px dashed #cbd5e1; padding-top: 8px; }
+    @media print {
+      body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <div class="brand">${companyName}</div>
+      <div class="doc-type">Laporan Resmi Asesmen Psikotes & Psikogram</div>
+    </div>
+    <div class="doc-id">
+      <div>Tanggal Ujian: <strong>${examDate}</strong></div>
+      <div>Waktu Cetak: ${printDate} WIB</div>
+      <div>Status: <strong>${isCompleted ? 'Lengkap / Selesai' : 'Belum Selesai'}</strong></div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-title">Identitas Kandidat</div>
+      <div class="row"><span class="label">Nama Lengkap:</span><span class="val">${candidate.full_name}</span></div>
+      <div class="row"><span class="label">Email:</span><span class="val">${candidate.email}</span></div>
+      <div class="row"><span class="label">No. Telepon / WA:</span><span class="val">${candidate.phone_number || '-'}</span></div>
+      <div class="row"><span class="label">Posisi yang Dilamar:</span><span class="val">${candidate.target_position}</span></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Hasil Keputusan Asesmen</div>
+      <div class="row">
+        <span class="label">Rekomendasi HR:</span>
+        <span class="badge ${recommendation.status.includes('Sangat') || recommendation.status.includes('Prioritas') ? 'badge-success' : recommendation.status.includes('Dipertimbangkan') ? 'badge-warn' : 'badge-danger'}">
+          ${recommendation.status}
+        </span>
+      </div>
+      <div class="row"><span class="label">Integritas Anti-Cheat:</span><span class="val">${totalTabSwitches === 0 ? '✓ Bersih (0x Pelanggaran)' : `${totalTabSwitches}x Pindah Tab`}</span></div>
+      <div class="row"><span class="label">Rata-rata Kognitif:</span><span class="val">${avgCognitive !== null ? `${avgCognitive}%` : '-'}</span></div>
+      <div style="margin-top: 6px; font-size: 10px; color: #475569; font-style: italic; line-height: 1.4;">
+        "${recommendation.text}"
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom: 14px;">
+    <div class="card-title">Rincian Nilai Modul Ujian</div>
+    <table class="table-scores">
+      <thead>
+        <tr>
+          <th>Modul / Paket Tes</th>
+          <th>Kategori</th>
+          <th style="text-align: center;">Skor Hasil</th>
+          <th style="text-align: center;">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${sessions.map((s) => `
+          <tr>
+            <td><strong>${s.test_packages?.title || 'Modul Ujian'}</strong></td>
+            <td>${s.test_packages?.category || '-'}</td>
+            <td style="text-align: center; font-weight: 700; color: #4338ca;">${s.total_score !== null ? `${s.total_score}%` : '-'}</td>
+            <td style="text-align: center;">${s.status === 'completed' ? '✓ Selesai' : 'Belum Selesai'}</td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="disc-container">
+    <div class="card-title">Analisis Profil Karakter Kepribadian (DISC)</div>
+    <div style="font-size: 11px; color: #475569; margin-bottom: 8px;">
+      Tipe Karakter Dominan: <strong style="color: #4338ca; font-size: 12px;">${discSummary?.dominant_trait || 'Belum Teranalisis'}</strong>
+    </div>
+    <div class="disc-bars">
+      <div class="disc-bar-col">
+        <div class="bar-bg"><div class="bar-fill bar-fill-D" style="height: ${Math.round(((discScores.D || 0) / totalDiscScore) * 100)}%;"></div></div>
+        <div class="disc-label" style="color: #ef4444;">D</div>
+        <div class="disc-val">${discScores.D || 0} (${Math.round(((discScores.D || 0) / totalDiscScore) * 100)}%)</div>
+        <div style="font-size: 9px; color: #64748b;">Dominance</div>
+      </div>
+      <div class="disc-bar-col">
+        <div class="bar-bg"><div class="bar-fill bar-fill-I" style="height: ${Math.round(((discScores.I || 0) / totalDiscScore) * 100)}%;"></div></div>
+        <div class="disc-label" style="color: #f59e0b;">I</div>
+        <div class="disc-val">${discScores.I || 0} (${Math.round(((discScores.I || 0) / totalDiscScore) * 100)}%)</div>
+        <div style="font-size: 9px; color: #64748b;">Influence</div>
+      </div>
+      <div class="disc-bar-col">
+        <div class="bar-bg"><div class="bar-fill bar-fill-S" style="height: ${Math.round(((discScores.S || 0) / totalDiscScore) * 100)}%;"></div></div>
+        <div class="disc-label" style="color: #10b981;">S</div>
+        <div class="disc-val">${discScores.S || 0} (${Math.round(((discScores.S || 0) / totalDiscScore) * 100)}%)</div>
+        <div style="font-size: 9px; color: #64748b;">Steadiness</div>
+      </div>
+      <div class="disc-bar-col">
+        <div class="bar-bg"><div class="bar-fill bar-fill-C" style="height: ${Math.round(((discScores.C || 0) / totalDiscScore) * 100)}%;"></div></div>
+        <div class="disc-label" style="color: #3b82f6;">C</div>
+        <div class="disc-val">${discScores.C || 0} (${Math.round(((discScores.C || 0) / totalDiscScore) * 100)}%)</div>
+        <div style="font-size: 9px; color: #64748b;">Compliance</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="signatures">
+    <div class="sign-box">
+      <div>Mengetahui,</div>
+      <div style="font-weight: 600;">Tim Asesor & Psikolog</div>
+      <div class="sign-line">( ............................................ )</div>
+    </div>
+    <div class="sign-box">
+      <div>Disetujui,</div>
+      <div style="font-weight: 600;">HR & Talent Acquisition</div>
+      <div class="sign-line">( ............................................ )</div>
+    </div>
+  </div>
+
+  <div class="footer-note">
+    Dokumen ini digenerate secara otomatis oleh PsychoTest HR Enterprise System. Validitas hasil mengacu pada integritas dan keaslian pengerjaan ujian.
+  </div>
+
+  <script>
+    window.onload = function() {
+      setTimeout(function() {
+        window.print();
+      }, 400);
+    };
+  </script>
+</body>
+</html>
+        `
+
+        printWindow.document.open()
+        printWindow.document.write(html)
+        printWindow.document.close()
     }
 
     return (
@@ -212,8 +405,8 @@ export function ModalPsychogram({ candidate }: ModalPsychogramProps) {
                         {/* Indikator Anti-Cheat */}
                         <div
                             className={`p-4 rounded-2xl border flex flex-col justify-between ${totalTabSwitches === 0
-                                    ? 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
-                                    : 'bg-rose-50/80 border-rose-200 text-rose-950'
+                                ? 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
+                                : 'bg-rose-50/80 border-rose-200 text-rose-950'
                                 }`}
                         >
                             <div className="flex items-center gap-1.5 text-xs font-bold">
@@ -339,10 +532,10 @@ export function ModalPsychogram({ candidate }: ModalPsychogramProps) {
                                                 </p>
                                                 <span
                                                     className={`inline-block mt-2 px-2 py-0.5 rounded text-[10px] font-bold ${scorePct >= 75
-                                                            ? 'bg-emerald-100 text-emerald-800'
-                                                            : scorePct >= 50
-                                                                ? 'bg-amber-100 text-amber-800'
-                                                                : 'bg-rose-100 text-rose-800'
+                                                        ? 'bg-emerald-100 text-emerald-800'
+                                                        : scorePct >= 50
+                                                            ? 'bg-amber-100 text-amber-800'
+                                                            : 'bg-rose-100 text-rose-800'
                                                         }`}
                                                 >
                                                     Predikat: {grade}
