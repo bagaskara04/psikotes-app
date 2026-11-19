@@ -1,1079 +1,1076 @@
-"use client";
-
-import React, { useState, useEffect } from "react";
+'use client'
+import React, { useState, useEffect } from 'react'
+import Link from 'next/link'
 import {
-  Users,
-  UserPlus,
-  Search,
-  Copy,
-  Check,
-  Clock,
-  CheckCircle2,
-  AlertTriangle,
-  ExternalLink,
-  Mail,
-  Briefcase,
-  Phone,
-  Layers,
-  Loader2,
-  Send,
-  ClipboardList,
-  X,
-} from "lucide-react";
-
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-
+    Users,
+    UserPlus,
+    Search,
+    Copy,
+    Check,
+    Clock,
+    CheckCircle2,
+    AlertTriangle,
+    ExternalLink,
+    Mail,
+    Briefcase,
+    Phone,
+    Layers,
+    Trash2,
+    Download,
+    MessageCircle,
+    Sparkles,
+    Info,
+} from 'lucide-react'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-
-import { Inter } from "next/font/google";
-
-const inter = Inter({
-  subsets: ["latin"],
-  display: "swap",
-});
-// =====================================================
-// INTERFACES
-// =====================================================
+    AllPositionPresets,
+    getPresetForPosition,
+} from '@/lib/spk-helper'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+    DialogTrigger,
+} from '@/components/ui/dialog'
+import { ModalPsychogram } from '@/components/admin/modal-psychogram'
+import { ModalImportCandidates } from '@/components/admin/modal-import-candidates'
+import { ModalReviewAnswers } from '@/components/admin/modal-review-answers'
 
 interface CandidateSession {
-  id: string;
-  status: "invited" | "in_progress" | "completed" | "expired";
-  total_score: number | null;
-  tab_switch_count: number;
-  test_packages?: {
-    id: string;
-    title: string;
-    category: string;
-  };
+    id: string
+    status: 'invited' | 'in_progress' | 'completed' | 'expired'
+    total_score: number | null
+    tab_switch_count: number
+    result_summary?: {
+        type?: string
+        dominant_trait?: string
+    }
+    started_at?: string
+    submitted_at?: string
+    expires_at?: string
+    test_packages?: {
+        id: string
+        title: string
+        category: string
+    }
 }
 
 interface CandidateItem {
-  id: string;
-  full_name: string;
-  email: string;
-  phone_number: string | null;
-  target_position: string;
-  access_token: string;
-  created_at: string;
-  candidate_sessions?: CandidateSession[];
+    id: string
+    full_name: string
+    email: string
+    phone_number: string | null
+    target_position: string
+    access_token: string
+    created_at: string
+    candidate_sessions?: CandidateSession[]
 }
 
 interface PackageItem {
-  id: string;
-  title: string;
-  category: string;
-  duration_minutes: number;
-  question_count: number;
+    id: string
+    title: string
+    category: string
+    duration_minutes: number
+    question_count: number
 }
 
-type StatusFilter = "all" | "invited" | "in_progress" | "completed";
-
-// =====================================================
-// MAIN COMPONENT
-// =====================================================
-
 export default function CandidateManagementPage() {
-  const [candidates, setCandidates] = useState<CandidateItem[]>([]);
-  const [packages, setPackages] = useState<PackageItem[]>([]);
+    const [candidates, setCandidates] = useState<CandidateItem[]>([])
+    const [packages, setPackages] = useState<PackageItem[]>([])
+    const [loading, setLoading] = useState(true)
+    const [searchQuery, setSearchQuery] = useState('')
+    const [statusFilter, setStatusFilter] = useState('all')
 
-  const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+    //state modal tambah kandidat
+    const [isModalOpen, setIsModalOpen] = useState(false)
+    const [submitting, setSubmitting] = useState(false)
+    const [copiedToken, setCopiedToken] = useState<string | null>(null)
+    const [newlyCreatedLink, setNewlyCreatedLink] = useState<string | null>(null)
 
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [copiedToken, setCopiedToken] = useState<string | null>(null);
-  const [newlyCreatedLink, setNewlyCreatedLink] = useState<string | null>(null);
+    // Master preset posisi dari SPK dan mode posisi custom
+    const [allPositionPresets, setAllPositionPresets] = useState<AllPositionPresets | null>(null)
+    const [isCustomPosition, setIsCustomPosition] = useState(false)
+    const [customPositionName, setCustomPositionName] = useState('')
 
-  const [formData, setFormData] = useState({
-    full_name: "",
-    email: "",
-    phone_number: "",
-    target_position: "",
-  });
+    const [formData, setFormData] = useState({
+        full_name: '',
+        email: '',
+        phone_number: '',
+        target_position: '',
+        expiry_days: '3'
+    })
 
-  // =====================================================
-  // FETCH DATA
-  // =====================================================
-
-  const fetchCandidates = async () => {
-    try {
-      const res = await fetch("/api/candidates");
-      const json = await res.json();
-
-      if (json.success && json.data) {
-        setCandidates(json.data);
-      }
-    } catch (err) {
-      console.error("Gagal memuat kandidat:", err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const fetchPackages = async () => {
-    try {
-      const res = await fetch("/api/packages");
-      const json = await res.json();
-
-      if (json.success && json.data) {
-        setPackages(json.data);
-      }
-    } catch (err) {
-      console.error("Gagal memuat paket tes:", err);
-    }
-  };
-
-  useEffect(() => {
-    fetchCandidates();
-    fetchPackages();
-  }, []);
-
-  // =====================================================
-  // REGISTER CANDIDATE
-  // =====================================================
-
-  const handleRegisterCandidate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSubmitting(true);
-
-    try {
-      const res = await fetch("/api/candidates", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(formData),
-      });
-
-      const result = await res.json();
-
-      if (result.success) {
-        const link =
-          result.data?.exam_link ||
-          `/exam/${result.data?.candidate?.access_token}`;
-
-        setNewlyCreatedLink(link);
-
-        await fetchCandidates();
-
-        setFormData({
-          full_name: "",
-          email: "",
-          phone_number: "",
-          target_position: "",
-        });
-      } else {
-        alert(result.error || "Gagal mendaftarkan kandidat");
-      }
-    } catch (err: any) {
-      alert("Terjadi kesalahan: " + err.message);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  // =====================================================
-  // COPY EXAM LINK
-  // =====================================================
-
-  const handleCopyLink = async (token: string) => {
-    const url = `${window.location.origin}/exam/${token}`;
-
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopiedToken(token);
-
-      setTimeout(() => {
-        setCopiedToken(null);
-      }, 2500);
-    } catch {
-      alert("Gagal menyalin tautan.");
-    }
-  };
-
-  // =====================================================
-  // HELPER FUNCTIONS
-  // =====================================================
-
-  const getCandidateOverallStatus = (
-    sessions?: CandidateSession[],
-  ): StatusFilter => {
-    if (!sessions || sessions.length === 0) {
-      return "invited";
-    }
-
-    const total = sessions.length;
-
-    const completed = sessions.filter((s) => s.status === "completed").length;
-
-    const inProgress = sessions.filter(
-      (s) => s.status === "in_progress",
-    ).length;
-
-    if (completed === total) {
-      return "completed";
-    }
-
-    if (inProgress > 0 || completed > 0) {
-      return "in_progress";
-    }
-
-    return "invited";
-  };
-
-  const getInitials = (name: string) => {
-    return name
-      .split(" ")
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((word) => word[0])
-      .join("")
-      .toUpperCase();
-  };
-
-  // =====================================================
-  // STATISTICS
-  // =====================================================
-
-  const totalCandidates = candidates.length;
-
-  const completedCount = candidates.filter(
-    (c) => getCandidateOverallStatus(c.candidate_sessions) === "completed",
-  ).length;
-
-  const inProgressCount = candidates.filter(
-    (c) => getCandidateOverallStatus(c.candidate_sessions) === "in_progress",
-  ).length;
-
-  const invitedCount = candidates.filter(
-    (c) => getCandidateOverallStatus(c.candidate_sessions) === "invited",
-  ).length;
-
-  const totalDuration = packages.reduce(
-    (acc, p) => acc + (p.duration_minutes || 0),
-    0,
-  );
-
-  const statCards = [
-    {
-      title: "Total Kandidat",
-      value: totalCandidates,
-      description: "Seluruh kandidat terdaftar",
-      icon: Users,
-      color: "bg-blue-500/10 text-blue-600",
-    },
-    {
-      title: "Belum Memulai",
-      value: invitedCount,
-      description: "Kandidat belum mengerjakan tes",
-      icon: Send,
-      color: "bg-indigo-500/10 text-indigo-600",
-    },
-    {
-      title: "Sedang Berlangsung",
-      value: inProgressCount,
-      description: "Asesmen sedang dikerjakan",
-      icon: Clock,
-      color: "bg-amber-500/10 text-amber-600",
-    },
-    {
-      title: "Tes Selesai",
-      value: completedCount,
-      description: "Seluruh modul telah selesai",
-      icon: CheckCircle2,
-      color: "bg-emerald-500/10 text-emerald-600",
-    },
-  ];
-
-  // =====================================================
-  // FILTER TABS
-  // =====================================================
-
-  const filterTabs = [
-    {
-      label: "Semua",
-      value: "all",
-      count: totalCandidates,
-    },
-    {
-      label: "Diundang",
-      value: "invited",
-      count: invitedCount,
-    },
-    {
-      label: "Sedang Mengerjakan",
-      value: "in_progress",
-      count: inProgressCount,
-    },
-    {
-      label: "Selesai",
-      value: "completed",
-      count: completedCount,
-    },
-  ] as const;
-
-  // =====================================================
-  // SEARCH & FILTER
-  // =====================================================
-
-  const filteredCandidates = candidates.filter((cand) => {
-    const search = searchQuery.toLowerCase();
-
-    const matchesSearch =
-      cand.full_name.toLowerCase().includes(search) ||
-      cand.email.toLowerCase().includes(search) ||
-      cand.target_position.toLowerCase().includes(search);
-
-    const overallStatus = getCandidateOverallStatus(cand.candidate_sessions);
-
-    if (statusFilter === "all") {
-      return matchesSearch;
-    }
-
-    return matchesSearch && overallStatus === statusFilter;
-  });
-
-  // =====================================================
-  // RENDER
-  // =====================================================
-
-  return (
-    <div className="space-y-8">
-      {/* ============================================= */}
-      {/* HEADER */}
-      {/* ============================================= */}
-
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
-        <div>
-          <h1 className="text-4xl font-bold text-slate-900 tracking-tight">
-            Manajemen Kandidat
-          </h1>
-
-          <p className="text-sm text-slate-600 mt-2">
-            Kelola pelamar, buat tautan ujian, dan pantau hasil asesmen
-            kandidat.
-          </p>
-        </div>
-
-        {/* MODAL UNDANG KANDIDAT */}
-
-        <Dialog
-          open={isModalOpen}
-          onOpenChange={(open) => {
-            setIsModalOpen(open);
-
-            if (!open) {
-              setNewlyCreatedLink(null);
+    // Muat preset posisi SPK dari localStorage
+    const loadPositionPresets = () => {
+        try {
+            const saved = localStorage.getItem('spk_position_presets')
+            if (saved) {
+                const parsed = JSON.parse(saved)
+                setAllPositionPresets(parsed)
             }
-          }}
-        >
-          <DialogTrigger asChild>
-            <Button className="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl px-5 py-3 shadow-lg shadow-indigo-500/20 transition-all hover:-translate-y-0.5">
-              <UserPlus className="w-4 h-4 mr-2" />
-              Undang Kandidat
-            </Button>
-          </DialogTrigger>
+        } catch (e) {
+            console.error('Gagal memuat preset posisi SPK:', e)
+        }
+    }
 
-          <DialogContent
-            className={`${inter.className} sm:max-w-md bg-white rounded-2xl`}
-          >
-            {" "}
-            <DialogHeader>
-              <DialogTitle className="text-xl font-bold text-slate-900">
-                Undang Kandidat
-              </DialogTitle>
+    // Muat data kandidat (Api)
+    const fetchCandidates = async () => {
+        try {
+            const res = await fetch('/api/candidates')
+            const json = await res.json()
+            if (json.success && json.data) {
+                setCandidates(json.data)
+            }
+        } catch (err) {
+            console.error('Gagal memuat kandidat:', err)
+        } finally {
+            setLoading(false)
+        }
+    }
 
-              <DialogDescription className="text-sm text-slate-500">
-                Lengkapi informasi kandidat untuk membuat tautan ujian.
-              </DialogDescription>
-            </DialogHeader>
-            {newlyCreatedLink ? (
-              <div className="py-4 space-y-5">
-                <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center gap-3">
-                  <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" />
+    // hapus kandidat
+    const handleDeleteCandidate = async (candidateId: string, candidateName: string) => {
+        if (!confirm(`Apakah Anda yakin ingin menghapus kandidat "${candidateName}" beserta seluruh hasil ujiannya?`)) {
+            return
+        }
 
-                  <div>
-                    <p className="font-semibold text-sm text-emerald-800">
-                      Kandidat berhasil didaftarkan!
+        try {
+            const res = await fetch(`/api/candidates/${candidateId}`, {
+                method: 'DELETE',
+            })
+            const result = await res.json()
+
+            if (result.success) {
+                fetchCandidates()
+            } else {
+                alert(result.error || 'Gagal menghapus kandidat')
+            }
+        } catch (err) {
+            console.error('Error deleting candidate:', err)
+            alert('Terjadi kesalahan jaringan saat menghapus kandidat.')
+        }
+    }
+
+    // ekspor csv
+    const handleExportCSV = () => {
+        if (filteredCandidates.length === 0) {
+            alert('Tidak ada data pelamar untuk diekspor.')
+            return
+        }
+
+        // Header kolom CSV
+        const headers = [
+            'No',
+            'Nama Kandidat',
+            'Email',
+            'Nomor Telepon',
+            'Posisi Dilamar',
+            'Status Asesmen',
+            'Hasil Tiap Modul Tes',
+            'Tipe Karakter DISC',
+            'Integritas (Anti-Cheat)',
+            'Tanggal Registrasi'
+        ]
+
+        // format baris data
+        const rows = filteredCandidates.map((cand, index) => {
+            const sessions = cand.candidate_sessions || []
+            const overallStatus = getCandidateOverallStatus(sessions)
+            const totalSwitches = sessions.reduce((acc, s) => acc + (s.tab_switch_count || 0), 0)
+
+            // Ringkasan nilai per modul
+            const moduleScores = sessions.map((s) => {
+                const title = s.test_packages?.title || 'Modul Tes'
+                const score = s.status === 'completed'
+                    ? (s.total_score !== null ? `${s.total_score}%` : 'Tuntas')
+                    : 'Belum Selesai'
+                return `${title}: ${score}`
+            }).join(' | ')
+
+            // Tipe Kepribadian DISC
+            const discSession = sessions.find(
+                (s) => s.test_packages?.category === 'Kepribadian' || s.result_summary?.type === 'disc'
+            )
+            const discType = discSession?.result_summary?.dominant_trait
+                ? `Tipe ${discSession.result_summary.dominant_trait}`
+                : '-'
+
+            // Label Status
+            let statusText = 'Diundang'
+            if (overallStatus === 'completed') statusText = 'Selesai Semua Modul'
+            else if (overallStatus === 'in_progress') statusText = 'Sedang Mengerjakan'
+
+            const dateStr = new Date(cand.created_at).toLocaleDateString('id-ID', {
+                day: 'numeric',
+                month: 'short',
+                year: 'numeric'
+            })
+
+            return [
+                index + 1,
+                `"${cand.full_name.replace(/"/g, '""')}"`,
+                `"${cand.email.replace(/"/g, '""')}"`,
+                `"${(cand.phone_number || '-').replace(/"/g, '""')}"`,
+                `"${cand.target_position.replace(/"/g, '""')}"`,
+                `"${statusText}"`,
+                `"${moduleScores.replace(/"/g, '""')}"`,
+                `"${discType}"`,
+                `"${totalSwitches === 0 ? 'Bersih (0x)' : `${totalSwitches}x Pindah Tab`}"`,
+                `"${dateStr}"`
+            ].join(',')
+        })
+
+        // Gabungkan dengan BOM UTF-8
+        const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\r\n')
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement('a')
+
+        const timestamp = new Date().toISOString().slice(0, 10)
+        link.href = url
+        link.setAttribute('download', `Rekap_Pelamar_Psikotes_${timestamp}.csv`)
+        document.body.appendChild(link)
+        link.click()
+        document.body.removeChild(link)
+        URL.revokeObjectURL(url)
+    }
+
+    // fungsi kirim undangan viw WA
+    const handleSendWhatsApp = (cand: CandidateItem) => {
+        if (!cand.phone_number) {
+            alert('Kandidat ini belum memiliki nomor telepon/WhatsApp.')
+            return
+        }
+
+        // normalisasi format nomor HP
+        let cleanedPhone = cand.phone_number.replace(/[^0-9]/g, '')
+        if (cleanedPhone.startsWith('0')) {
+            cleanedPhone = '62' + cleanedPhone.slice(1)
+        }
+
+        const origin = typeof window !== 'undefined' ? window.location.origin : ''
+        const examUrl = `${origin}/exam/${cand.access_token}`
+
+        const firstSession = cand.candidate_sessions?.[0]
+        const expiryText = firstSession?.expires_at
+            ? new Date(firstSession.expires_at).toLocaleDateString('id-ID', {
+                day: 'numeric',
+                month: 'long',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+            }) + ' WIB' : '3 hari pesan ini diterima'
+        const message = `Halo *${cand.full_name}*,
+Selamat! Lamaran Anda untuk posisi *${cand.target_position}* di perusahaan kami telah memasuki tahap Asesmen Psikotes Online.
+Silakan akses lembar ujian Anda melalui tautan resmi berikut:
+👉 ${examUrl}
+📌 *Petunjuk & Tata Tertib Ujian:*
+1. Gunakan perangkat laptop/PC dengan koneksi internet yang stabil.
+2. Dilarang berpindah tab/jendela selama ujian (sistem dilengkapi deteksi anti-cheat otomatis).
+3. Kerjakan di ruangan yang tenang dan kondusif.
+
+*Batas Pengerjaan:* Berlaku s/d ${expiryText}
+Semoga berhasil dalam proses asesmen ini!
+Salam hangat,
+*Tim Rekrutmen & HR*`
+        window.open(`https://wa.me/${cleanedPhone}?text=${encodeURIComponent(message)}`, '_blank')
+
+    }
+    // 2. Fungsi Kirim Undangan via Email
+    const handleSendEmail = (cand: CandidateItem) => {
+        const origin = typeof window !== 'undefined' ? window.location.origin : ''
+        const examUrl = `${origin}/exam/${cand.access_token}`
+        const subject = `[Undangan Asesmen Psikotes Online] - ${cand.target_position} - ${cand.full_name}`
+        const body = `Yth. ${cand.full_name},
+Terima kasih atas ketertarikan Anda melamar untuk posisi ${cand.target_position} di perusahaan kami.
+Kami mengundang Anda untuk mengikuti tahapan Asesmen Psikotes Online melalui tautan resmi khusus Anda di bawah ini:
+${examUrl}
+Petunjuk Pengerjaan:
+1. Pastikan Anda menggunakan perangkat laptop/komputer dengan browser versi terbaru.
+2. Selama ujian berlangsung, mohon tidak berpindah tab atau meminimalkan jendela karena aktivitas tersebut tercatat otomatis oleh sistem integritas kami.
+3. Seluruh jawaban Anda tersimpan secara otomatis (auto-save).
+Apabila Anda mengalami kendala teknis saat mengakses tautan ujian, silakan membalas email ini.
+Semoga sukses dalam proses asesmen.
+Hormat kami,
+Tim Rekrutmen & HR`
+        window.location.href = `mailto:${cand.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+    }
+
+    useEffect(() => {
+        let isActive = true
+
+        const loadInitialData = async () => {
+            try {
+                const [candidatesResponse, packagesResponse] = await Promise.all([
+                    fetch('/api/candidates'),
+                    fetch('/api/packages'),
+                ])
+                const [candidatesJson, packagesJson] = await Promise.all([
+                    candidatesResponse.json(),
+                    packagesResponse.json(),
+                ])
+
+                if (!isActive) return
+                if (candidatesJson.success && candidatesJson.data) {
+                    setCandidates(candidatesJson.data)
+                }
+                if (packagesJson.success && packagesJson.data) {
+                    setPackages(packagesJson.data)
+                }
+            } catch (err) {
+                console.error('Gagal memuat data kandidat dan paket tes:', err)
+            } finally {
+                if (isActive) setLoading(false)
+            }
+        }
+
+        void loadInitialData()
+        return () => {
+            isActive = false
+        }
+    }, [])
+
+    // Tangani pendaftaran kandidat baru
+    const handleRegisterCandidate = async (e: React.FormEvent) => {
+        e.preventDefault()
+
+        const finalPosition = isCustomPosition
+            ? customPositionName.trim()
+            : formData.target_position.trim()
+
+        if (!finalPosition) {
+            alert('Silakan pilih atau masukkan posisi pekerjaan untuk kandidat.')
+            return
+        }
+
+        setSubmitting(true)
+
+        try {
+            const expiryDate = new Date()
+            expiryDate.setDate(expiryDate.getDate() + parseInt(formData.expiry_days || '3'))
+
+            const payload = {
+                full_name: formData.full_name,
+                email: formData.email,
+                phone_number: formData.phone_number,
+                target_position: finalPosition,
+                expires_at: expiryDate.toISOString(),
+            }
+
+            const res = await fetch('/api/candidates', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            })
+
+            const result = await res.json()
+
+            if (result.success) {
+                setNewlyCreatedLink(result.data?.exam_link || `/exam/${result.data?.candidate?.access_token}`)
+                fetchCandidates()
+                setFormData({
+                    full_name: '',
+                    email: '',
+                    phone_number: '',
+                    target_position: '',
+                    expiry_days: '3'
+                })
+                setIsCustomPosition(false)
+                setCustomPositionName('')
+            } else {
+                alert(result.error || 'Gagal mendaftarkan kandidat')
+            }
+        } catch (err: unknown) {
+            const message = err instanceof Error ? err.message : 'Kesalahan tidak diketahui'
+            alert('Terjadi kesalahan: ' + message)
+        } finally {
+            setSubmitting(false)
+        }
+    }
+
+    // Salin link ujian
+    const handleCopyLink = (token: string) => {
+        const origin = typeof window !== 'undefined' ? window.location.origin : ''
+        const url = `${origin}/exam/${token}`
+        navigator.clipboard.writeText(url)
+        setCopiedToken(token)
+        setTimeout(() => setCopiedToken(null), 2500)
+    }
+
+    // Helper menghitung status keseluruhan kandidat
+    const getCandidateOverallStatus = (sessions?: CandidateSession[]) => {
+        if (!sessions || sessions.length === 0) return 'invited'
+        const total = sessions.length
+        const completed = sessions.filter((s) => s.status === 'completed').length
+        const inProgress = sessions.filter((s) => s.status === 'in_progress').length
+
+        if (completed === total) return 'completed'
+        if (inProgress > 0 || completed > 0) return 'in_progress'
+        return 'invited'
+    }
+
+    // filter pencarian
+    const filteredCandidates = candidates.filter((cand) => {
+        const matchesSearch =
+            cand.full_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+            cand.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
+            cand.target_position.toLowerCase().includes(searchQuery.toLowerCase())
+
+        const overallStatus = getCandidateOverallStatus(cand.candidate_sessions)
+
+        if (statusFilter === 'all') return matchesSearch
+        return matchesSearch && overallStatus === statusFilter
+    })
+
+    // Perhitungan ringkasan metrik
+    const totalCandidates = candidates.length
+    const completedCount = candidates.filter(
+        (c) => getCandidateOverallStatus(c.candidate_sessions) === 'completed'
+    ).length
+    const inProgressCount = candidates.filter(
+        (c) => getCandidateOverallStatus(c.candidate_sessions) === 'in_progress'
+    ).length
+
+    // total durasi semua paket tes
+    const totalDuration = packages.reduce((acc, p) => acc + (p.duration_minutes || 0), 0)
+
+    // 1. Daftar posisi yang memiliki standar SPK khusus dari Kriteria & Bobot SPK
+    const spkCustomPositions = allPositionPresets?.positions
+        ? Object.keys(allPositionPresets.positions)
+        : []
+
+    // 2. Daftar posisi yang sudah ada dari database pelamar
+    const existingCandidatePositions = Array.from(
+        new Set(candidates.map((c) => c.target_position).filter(Boolean))
+    ) as string[]
+
+    // 3. Posisi pelamar yang belum memiliki konfigurasi standar SPK khusus
+    const otherPositions = existingCandidatePositions.filter(
+        (pos) => !spkCustomPositions.some((p) => p.trim().toLowerCase() === pos.trim().toLowerCase())
+    )
+
+    // 4. Posisi saran jika sistem belum memiliki data
+    const defaultPositionSuggestions = ['Frontend Developer', 'Backend Developer', 'UI/UX Designer', 'Data Analyst', 'HR Specialist']
+    const suggestionPositions = (spkCustomPositions.length === 0 && otherPositions.length === 0)
+        ? defaultPositionSuggestions
+        : []
+
+    // 5. Cek status preset posisi yang sedang dipilih saat ini di form
+    const currentSelectedPos = isCustomPosition ? customPositionName : formData.target_position
+    const activePositionPreset = currentSelectedPos
+        ? getPresetForPosition(currentSelectedPos, allPositionPresets || undefined)
+        : null
+
+    return (
+        <div className="space-y-8">
+            {/* Header Halaman */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                    <h1 className="text-2x1 font-bold text-slate-900 tracking-tight">
+                        Manajemen Kandidat
+                    </h1>
+                    <p className="text-sm text-slate-500 mt-1">
+                        Kelola pelamar, buat token link ujian, dan pantau hasil asesmen secara real-time
                     </p>
-
-                    <p className="text-xs text-emerald-700 mt-1">
-                      Tautan ujian sudah siap dibagikan.
-                    </p>
-                  </div>
                 </div>
 
-                <div className="space-y-2">
-                  <Label className="text-sm font-semibold text-slate-700">
-                    Tautan Ujian
-                  </Label>
-
-                  <div className="flex gap-2">
-                    <Input
-                      readOnly
-                      value={`${window.location.origin}${newlyCreatedLink}`}
-                      className="bg-slate-50 rounded-xl text-xs"
-                    />
-
+                {/* Tombol Aksi Header: Export dan Undang */}
+                <div className="flex items-center gap-2.5 flex-wrap">
+                    {/* Tombol Export */}
                     <Button
-                      type="button"
-                      onClick={async () => {
-                        await navigator.clipboard.writeText(
-                          `${window.location.origin}${newlyCreatedLink}`,
-                        );
-                        alert("Tautan berhasil disalin!");
-                      }}
-                      className="bg-indigo-600 hover:bg-indigo-700 rounded-xl"
+                        type="button"
+                        variant="outline"
+                        onClick={handleExportCSV}
+                        className="rounded-xl text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border-slate-200 flex items-center gap-1.5 shadow-xs h-10 px-3.5"
                     >
-                      <Copy className="w-4 h-4" />
+                        <Download className="w-4 h-4 text-emerald-600" />
+                        <span>Export Excel</span>
                     </Button>
-                  </div>
+
+
+                    {/* Tombol Import CSV/Excel Massal */}
+                    <ModalImportCandidates onSuccess={fetchCandidates} />
+
+                    {/* Modal dialog undang kandidat */}
+                    <Dialog
+                        open={isModalOpen}
+                        onOpenChange={(open) => {
+                            setIsModalOpen(open)
+                            if (open) {
+                                loadPositionPresets()
+                            } else {
+                                setNewlyCreatedLink(null)
+                                setIsCustomPosition(false)
+                                setCustomPositionName('')
+                            }
+                        }}>
+                        <DialogTrigger asChild>
+                            <Button className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-sm rounded-x1 px-4 py-2.5 flex items-center gap-2 shadow-sm shadow-indigo-600/20">
+                                <UserPlus className="w-4 h-4" />
+                                <span>Undang Kandidat</span>
+                            </Button>
+                        </DialogTrigger>
+
+                        <DialogContent className="sm:max-w-md bg-white rounded-2xl">
+                            <DialogHeader>
+                                <DialogTitle className="text-lg font-bold text-slate-900">
+                                    Undang Kandidat Ujian
+                                </DialogTitle>
+                                <DialogDescription className="text-xs text-slate-500">
+                                    Sistem akan membuat token dan link ujian unik khusus untuk kandidat ini.
+                                </DialogDescription>
+                            </DialogHeader>
+
+                            {newlyCreatedLink ? (
+                                <div className="py-4 space-y-4">
+                                    <div className="p-4 rounded-x1 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2 ">
+                                        <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                                        <span>Kandidat berhasil didaftarkan! Tautan ujian siap dikirimkan.</span>
+                                    </div>
+
+                                    <div className="space-y-1.5">
+                                        <Label className="text-xs font-semibold text-slate-700">
+                                            Tautan Ujian Kandidat:
+                                        </Label>
+                                        <div className="flex items-center gap-2">
+                                            <Input
+                                                readOnly
+                                                value={
+                                                    typeof window !== 'undefined'
+                                                        ? `${window.location.origin}${newlyCreatedLink}`
+                                                        : newlyCreatedLink
+                                                }
+                                                className="bg-slate-50 text-xs font-mono rounded-x1 h-10 select-all"
+                                            />
+                                            <Button
+                                                type="button"
+                                                onClick={() => {
+                                                    const origin = typeof window !== 'undefined' ? window.location.origin : ''
+                                                    navigator.clipboard.writeText(`${origin}${newlyCreatedLink}`)
+                                                    alert('Tautan berhasil disalin!')
+                                                }}
+                                                className="bg-slate-900 hover:bg-slate-800 text-white rounded-xl h-10 px-3 shrink-0"
+                                            >
+                                                <Copy className="w-4 h-4" />
+                                            </Button>
+                                        </div>
+                                    </div>
+                                    <Button
+                                        onClick={() => {
+                                            setNewlyCreatedLink(null)
+                                            setIsModalOpen(false)
+                                        }}
+                                        className="w-full bg-indigo-600 hover:bg-indigo-700 text-white rounded-x1 text-sm"
+                                    >
+                                        Selesai
+                                    </Button>
+                                </div>
+                            ) : (
+                                <form onSubmit={handleRegisterCandidate} className="space-y-4 py-2">
+                                    {/* Nama Lengkap */}
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="cand_name" className="text-xs font-semibold text-slate-700">
+                                            Nama Lengkap
+                                        </Label>
+                                        <Input
+                                            id="cand_name"
+                                            required
+                                            placeholder="Contoh: Dimas Pratama"
+                                            value={formData.full_name}
+                                            onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
+                                            className="rounded-xl text-sm"
+                                        />
+                                    </div>
+                                    {/* Email */}
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="cand_email" className="text-xs font-semibold text-slate-700">
+                                            Email Kandidat
+                                        </Label>
+                                        <Input
+                                            id="cand_email"
+                                            type="email"
+                                            required
+                                            placeholder="dimas@example.com"
+                                            value={formData.email}
+                                            onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                                            className="rounded-xl text-sm"
+                                        />
+                                    </div>
+                                    {/* Nomor WhatsApp */}
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="cand_phone" className="text-xs font-semibold text-slate-700">
+                                            Nomor WhatsApp / HP (Opsional)
+                                        </Label>
+                                        <Input
+                                            id="cand_phone"
+                                            placeholder="08123456789"
+                                            value={formData.phone_number}
+                                            onChange={(e) => setFormData({ ...formData, phone_number: e.target.value })}
+                                            className="rounded-xl text-sm"
+                                        />
+                                    </div>
+                                    {/* Posisi Pekerjaan (Terintegrasi Standar SPK) */}
+                                    <div className="space-y-1.5">
+                                        <div className="flex items-center justify-between">
+                                            <Label htmlFor="cand_pos_select" className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                                                <Briefcase className="w-3.5 h-3.5 text-indigo-600" />
+                                                Posisi Pekerjaan
+                                            </Label>
+                                            <Link
+                                                href="/kriteria"
+                                                target="_blank"
+                                                className="text-[11px] text-indigo-600 hover:text-indigo-800 font-semibold hover:underline flex items-center gap-1"
+                                                title="Buka menu Kriteria & Bobot SPK di tab baru"
+                                            >
+                                                <span>Standar SPK</span>
+                                                <ExternalLink className="w-3 h-3" />
+                                            </Link>
+                                        </div>
+
+                                        <select
+                                            id="cand_pos_select"
+                                            value={isCustomPosition ? '__custom__' : formData.target_position}
+                                            onChange={(e) => {
+                                                const val = e.target.value
+                                                if (val === '__custom__') {
+                                                    setIsCustomPosition(true)
+                                                    setFormData({ ...formData, target_position: customPositionName })
+                                                } else {
+                                                    setIsCustomPosition(false)
+                                                    setFormData({ ...formData, target_position: val })
+                                                }
+                                            }}
+                                            className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-xs"
+                                        >
+                                            <option value="" disabled>-- Pilih Posisi Pekerjaan --</option>
+
+                                            {/* Grup: Posisi dengan Standar SPK Khusus */}
+                                            {spkCustomPositions.length > 0 && (
+                                                <optgroup label="✨ Standar SPK Khusus (Terkonfigurasi)">
+                                                    {spkCustomPositions.map((pos) => (
+                                                        <option key={`spk-${pos}`} value={pos}>
+                                                            {pos} (Standar Khusus)
+                                                        </option>
+                                                    ))}
+                                                </optgroup>
+                                            )}
+
+                                            {/* Grup: Posisi dari Data Pelamar Lainnya */}
+                                            {otherPositions.length > 0 && (
+                                                <optgroup label="📋 Posisi Terdaftar Lainnya (Standar Global)">
+                                                    {otherPositions.map((pos) => (
+                                                        <option key={`cand-${pos}`} value={pos}>
+                                                            {pos}
+                                                        </option>
+                                                    ))}
+                                                </optgroup>
+                                            )}
+
+                                            {/* Saran Posisi Awal */}
+                                            {suggestionPositions.length > 0 && (
+                                                <optgroup label="💡 Saran Posisi">
+                                                    {suggestionPositions.map((pos) => (
+                                                        <option key={`sug-${pos}`} value={pos}>
+                                                            {pos}
+                                                        </option>
+                                                    ))}
+                                                </optgroup>
+                                            )}
+
+                                            {/* Pilihan Menambah Posisi Baru */}
+                                            <optgroup label="➕ Opsi Baru">
+                                                <option value="__custom__">+ Tambah Posisi Baru / Ketik Manual...</option>
+                                            </optgroup>
+                                        </select>
+
+                                        {/* Input jika admin memilih Ketik Manual / Tambah Posisi Baru */}
+                                        {isCustomPosition && (
+                                            <div className="mt-2 space-y-1.5 p-2.5 bg-indigo-50/60 border border-indigo-100 rounded-xl">
+                                                <div className="flex items-center justify-between text-[11px] font-semibold text-indigo-900">
+                                                    <span>Nama Posisi Jabatan Baru:</span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setIsCustomPosition(false)
+                                                            setCustomPositionName('')
+                                                            setFormData({ ...formData, target_position: '' })
+                                                        }}
+                                                        className="text-slate-400 hover:text-slate-600 text-[10px]"
+                                                    >
+                                                        Batal
+                                                    </button>
+                                                </div>
+                                                <Input
+                                                    id="cand_pos_custom"
+                                                    required={isCustomPosition}
+                                                    placeholder="Contoh: Mobile Flutter Developer"
+                                                    value={customPositionName}
+                                                    onChange={(e) => {
+                                                        setCustomPositionName(e.target.value)
+                                                        setFormData({ ...formData, target_position: e.target.value })
+                                                    }}
+                                                    className="rounded-lg text-xs h-9 bg-white border-indigo-200 focus:ring-indigo-500"
+                                                    autoFocus
+                                                />
+                                                <p className="text-[10px] text-slate-500 flex items-center gap-1">
+                                                    <Info className="w-3 h-3 text-amber-500 shrink-0" />
+                                                    Posisi ini akan dievaluasi dengan <strong>Standar Global</strong> hingga Anda mengatur bobotnya di Kriteria SPK.
+                                                </p>
+                                            </div>
+                                        )}
+
+                                        {/* Indikator Status SPK untuk Posisi yang Dipilih */}
+                                        {!isCustomPosition && formData.target_position && (
+                                            <div className="pt-0.5">
+                                                {activePositionPreset?.isCustom ? (
+                                                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
+                                                        <Sparkles className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                                        <span>Tersinkronisasi ke <strong>Standar SPK: {activePositionPreset.presetName}</strong></span>
+                                                    </div>
+                                                ) : (
+                                                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200">
+                                                        <Info className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                                                        <span>Menggunakan <strong>Standar Penilaian Global (Default)</strong></span>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {/*Masa Berlaku Tautan Ujian */}
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="expiry" className="text-xs font-semibold text-slate-700">
+                                            Masa berlaku tautan ujian
+                                        </Label>
+                                        <select id="expiry"
+                                            value={formData.expiry_days}
+                                            onChange={(e) => setFormData({ ...formData, expiry_days: e.target.value})}
+                                            className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-700 focus: outline-none focus: ring-2 focus:ring-indigo-500"
+                                        >
+                                                <option value="1">1 Hari</option>
+                                                <option value="3">3 Hari</option>
+                                                <option value="5">5 Hari</option>
+                                                <option value="7">7 Hari</option>
+                                        </select>
+                                    </div>
+
+                                    {/* Info Cakupan Seluruh Paket Tes */}
+                                    <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-x1 space-y-2">
+                                        <div className="flex items-center justify-between text-xs">
+                                            <span className="font-bold text-slate-800 flex items-center gap-1.5">
+                                                <Layers className="w-3.5 h-3.5 text-indigo-600" />
+                                                Cakupan Rangkaian Tes:
+                                            </span>
+                                            <span className="text-[11px] font-semibold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full border border-indigo-200">
+                                                Total: {totalDuration} Menit
+                                            </span>
+                                        </div>
+                                        <ul className="text-xs text-slate-600 space-y-1 pl-1">
+                                            {packages.map((pkg) => (
+                                                <li key={pkg.id} className="flex items-center gap-2">
+                                                    <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                                    <span className="text-[10px] text-slate-500">{pkg.title}</span>
+                                                    <span className="text-[10px] text-slate-400">({pkg.duration_minutes} Menit)</span>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
+
+                                    <DialogFooter className="pt-2">
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            onClick={() => setIsModalOpen(false)}
+                                            className="rounded-xl text-sm"
+                                        >
+                                            Batal
+                                        </Button>
+                                        <Button
+                                            type="submit"
+                                            disabled={submitting}
+                                            className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm"
+                                        >
+                                            {submitting ? 'Menyimpan...' : 'Generate Tautan Ujian'}
+                                        </Button>
+                                    </DialogFooter>
+                                </form>
+                            )}
+                        </DialogContent>
+                    </Dialog>
                 </div>
-
-                <Button
-                  onClick={() => {
-                    setNewlyCreatedLink(null);
-                    setIsModalOpen(false);
-                  }}
-                  className="w-full bg-indigo-600 hover:bg-indigo-700 rounded-xl"
-                >
-                  Selesai
-                </Button>
-              </div>
-            ) : (
-              <form
-                onSubmit={handleRegisterCandidate}
-                className="space-y-4 py-2"
-              >
-                <div className="space-y-2">
-                  <Label htmlFor="cand_name">Nama Lengkap</Label>
-
-                  <Input
-                    id="cand_name"
-                    required
-                    placeholder="Contoh: Dimas Pratama"
-                    value={formData.full_name}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        full_name: e.target.value,
-                      })
-                    }
-                    className="rounded-xl"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="cand_email">Email Kandidat</Label>
-
-                  <Input
-                    id="cand_email"
-                    type="email"
-                    required
-                    placeholder="dimas@example.com"
-                    value={formData.email}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        email: e.target.value,
-                      })
-                    }
-                    className="rounded-xl"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="cand_phone">
-                    Nomor WhatsApp / HP
-                    <span className="text-slate-400 font-normal ml-1">
-                      (Opsional)
-                    </span>
-                  </Label>
-
-                  <Input
-                    id="cand_phone"
-                    placeholder="08123456789"
-                    value={formData.phone_number}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        phone_number: e.target.value,
-                      })
-                    }
-                    className="rounded-xl"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="cand_pos">Posisi Pekerjaan</Label>
-
-                  <Input
-                    id="cand_pos"
-                    required
-                    placeholder="Contoh: Frontend Developer"
-                    value={formData.target_position}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        target_position: e.target.value,
-                      })
-                    }
-                    className="rounded-xl"
-                  />
-                </div>
-
-                {/* INFORMASI PAKET TES */}
-
-                <div className="p-4 bg-indigo-50/70 border border-indigo-100 rounded-xl space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Layers className="w-4 h-4 text-indigo-600" />
-
-                      <span className="text-sm font-bold text-slate-800">
-                        Rangkaian Tes
-                      </span>
-                    </div>
-
-                    <span className="text-xs font-semibold text-indigo-600 bg-white px-2.5 py-1 rounded-lg">
-                      {totalDuration} Menit
-                    </span>
-                  </div>
-
-                  <div className="space-y-2">
-                    {packages.map((pkg) => (
-                      <div
-                        key={pkg.id}
-                        className="flex items-center justify-between gap-2 text-xs"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-
-                          <span className="text-slate-600 truncate">
-                            {pkg.title}
-                          </span>
-                        </div>
-
-                        <span className="text-slate-400 shrink-0">
-                          {pkg.duration_minutes} menit
-                        </span>
-                      </div>
-                    ))}
-
-                    {packages.length === 0 && (
-                      <p className="text-xs text-slate-500">
-                        Belum ada paket tes tersedia.
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                <DialogFooter className="pt-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setIsModalOpen(false)}
-                    className="rounded-xl"
-                  >
-                    Batal
-                  </Button>
-
-                  <Button
-                    type="submit"
-                    disabled={submitting}
-                    className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl"
-                  >
-                    {submitting ? (
-                      <>
-                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                        Menyimpan...
-                      </>
-                    ) : (
-                      <>
-                        <Send className="w-4 h-4 mr-2" />
-                        Generate Tautan
-                      </>
-                    )}
-                  </Button>
-                </DialogFooter>
-              </form>
-            )}
-          </DialogContent>
-        </Dialog>
-      </div>
-
-      {/* ============================================= */}
-      {/* STATISTIK KANDIDAT */}
-      {/* ============================================= */}
-
-      {loading ? (
-        <div className="py-12 flex justify-center items-center gap-2 text-slate-400">
-          <Loader2 className="w-5 h-5 animate-spin text-indigo-600" />
-          <span className="text-sm">Memuat data kandidat...</span>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6">
-          {statCards.map((item, idx) => {
-            const Icon = item.icon;
-
-            return (
-              <div
-                key={idx}
-                className="
-                  bg-white p-6 rounded-2xl
-                  border border-slate-200 shadow-sm
-                  transition-all duration-300 ease-in-out
-                  hover:bg-indigo-600
-                  hover:border-indigo-600
-                  hover:shadow-xl hover:shadow-indigo-500/20
-                  hover:-translate-y-1
-                  group
-                "
-              >
-                <div className="flex items-center justify-between mb-5">
-                  <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider group-hover:text-indigo-100 transition-colors">
-                    {item.title}
-                  </span>
-
-                  <div
-                    className={`
-                      p-3 rounded-xl
-                      ${item.color}
-                      group-hover:bg-white/20
-                      group-hover:text-white
-                      transition-all duration-300
-                    `}
-                  >
-                    <Icon className="w-5 h-5" />
-                  </div>
-                </div>
-
-                <div className="text-3xl font-bold text-slate-900 mb-2 group-hover:text-white transition-colors">
-                  {item.value}
-                </div>
-
-                <p className="text-xs text-slate-500 group-hover:text-indigo-100 transition-colors">
-                  {item.description}
-                </p>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* ============================================= */}
-      {/* INFORMASI RANGKAIAN ASESMEN */}
-      {/* ============================================= */}
-
-      <div className="bg-gradient-to-r from-indigo-600 via-violet-600 to-indigo-700 rounded-2xl p-6 text-white shadow-lg shadow-indigo-500/20 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
-        <div className="flex items-center gap-4">
-          <div className="hidden sm:flex p-3 bg-white/15 rounded-xl">
-            <ClipboardList className="w-8 h-8" />
-          </div>
-
-          <div>
-            <h2 className="text-lg font-bold">Rangkaian Asesmen Kandidat</h2>
-
-            <p className="text-sm text-indigo-100 mt-1">
-              Pantau proses pengerjaan seluruh modul psikotes kandidat.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex gap-5 sm:gap-7">
-          <div>
-            <p className="text-xs text-indigo-100">Total Modul</p>
-
-            <p className="text-2xl font-bold mt-1">{packages.length}</p>
-          </div>
-
-          <div className="w-px bg-white/20" />
-
-          <div>
-            <p className="text-xs text-indigo-100">Durasi Tes</p>
-
-            <p className="text-2xl font-bold mt-1">
-              {totalDuration}
-              <span className="text-sm font-medium ml-1">Menit</span>
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* ============================================= */}
-      {/* DAFTAR KANDIDAT */}
-      {/* ============================================= */}
-
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        {/* HEADER DAFTAR */}
-
-        <div className="p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-lg font-bold text-slate-900">
-              Daftar Kandidat
-            </h2>
-
-            <p className="text-xs text-slate-500 mt-1">
-              Kelola dan pantau seluruh kandidat yang mengikuti asesmen.
-            </p>
-          </div>
-
-          {/* SEARCH */}
-
-          <div className="relative w-full lg:w-80">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-
-            <Input
-              placeholder="Cari nama, email, atau posisi..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-10 pr-10 h-11 rounded-xl text-sm bg-slate-50 border-slate-200 focus:bg-white"
-            />
-
-            {searchQuery && (
-              <button
-                onClick={() => setSearchQuery("")}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* ========================================= */}
-        {/* TAB NAVIGATION */}
-        {/* ========================================= */}
-
-        <div className="px-6 border-b border-slate-200">
-          <div className="flex items-center gap-1 overflow-x-auto">
-            {filterTabs.map((tab) => {
-              const isActive = statusFilter === tab.value;
-
-              return (
-                <button
-                  key={tab.value}
-                  onClick={() => setStatusFilter(tab.value)}
-                  className={`
-                    relative flex items-center gap-2
-                    px-5 py-4 text-sm whitespace-nowrap
-                    transition-all duration-200
-                    border-b-[3px]
-                    ${
-                      isActive
-                        ? "border-indigo-600 text-indigo-600 font-bold"
-                        : "border-transparent text-slate-500 font-medium hover:text-indigo-600 hover:border-indigo-200"
-                    }
-                  `}
-                >
-                  {tab.label}
-
-                  <span
-                    className={`
-                      min-w-6 h-6 px-1.5 rounded-full
-                      flex items-center justify-center
-                      text-[11px] font-semibold
-                      ${
-                        isActive
-                          ? "bg-indigo-50 text-indigo-600"
-                          : "bg-slate-100 text-slate-500"
-                      }
-                    `}
-                  >
-                    {tab.count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* ========================================= */}
-        {/* TABEL KANDIDAT */}
-        {/* ========================================= */}
-
-        {loading ? (
-          <div className="py-16 flex justify-center items-center gap-2 text-slate-400">
-            <Loader2 className="w-5 h-5 animate-spin text-indigo-600" />
-            <span className="text-sm">Memuat data...</span>
-          </div>
-        ) : filteredCandidates.length === 0 ? (
-          <div className="p-14 text-center">
-            <div className="w-16 h-16 rounded-2xl bg-indigo-50 flex items-center justify-center mx-auto mb-4">
-              <Users className="w-8 h-8 text-indigo-400" />
             </div>
 
-            <h3 className="font-bold text-slate-800">
-              {searchQuery ? "Kandidat Tidak Ditemukan" : "Belum Ada Kandidat"}
-            </h3>
+            {/* Grid Statistik Ringkas */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+                <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-center gap-4">
+                    <div className="w-12 h-12 rounded-x1 bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                        <Users className="w-6 h-6" />
+                    </div>
+                    <div>
+                        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                            Total Kandidat
+                        </p>
+                        <p className="text-2x1 font-bold text-slate-900">{totalCandidates}</p>
+                    </div>
+                </div>
 
-            <p className="text-sm text-slate-500 mt-2 max-w-sm mx-auto">
-              {searchQuery
-                ? "Tidak ada kandidat yang sesuai dengan pencarian."
-                : "Mulai dengan mengundang kandidat untuk mengikuti asesmen."}
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[1050px]">
-              <thead>
-                <tr className="bg-indigo-50/80 border-y border-indigo-100">
-                  <th className="px-6 py-5 text-left text-[11px] font-bold text-indigo-900 uppercase tracking-wider">
-                    Kandidat
-                  </th>
-                  <th className="px-5 py-5 text-left text-[11px] font-bold text-indigo-900 uppercase tracking-wider">
-                    Posisi
-                  </th>
-                  <th className="px-5 py-5 text-left text-[11px] font-bold text-indigo-900 uppercase tracking-wider">
-                    Progress Modul
-                  </th>
-                  <th className="px-5 py-5 text-left text-[11px] font-bold text-indigo-900 uppercase tracking-wider">
-                    Hasil Asesmen
-                  </th>
-                  <th className="px-5 py-5 text-left text-[11px] font-bold text-indigo-900 uppercase tracking-wider">
-                    Integritas
-                  </th>
-                  <th className="px-6 py-5 text-right text-[11px] font-bold text-indigo-900 uppercase tracking-wider">
-                    Aksi
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {filteredCandidates.map((cand) => {
-                  const sessions = cand.candidate_sessions || [];
-                  const total = sessions.length;
+                <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-center gap-4">
+                    <div className="w-12 h-12 rounded-x1 bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                        <Clock className="w-6 h-6" />
+                    </div>
+                    <div>
+                        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                            Sedang Mengerjakan
+                        </p>
+                        <p className="text-2x1 font-bold text-slate-900">{inProgressCount}</p>
+                    </div>
+                </div>
 
-                  const completed = sessions.filter(
-                    (s) => s.status === "completed",
-                  ).length;
+                <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-center gap-4">
+                    <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                        <CheckCircle2 className="w-6 h-6" />
+                    </div>
+                    <div>
+                        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                            Selesai Semua Modul
+                        </p>
+                        <p className="text-2xl font-bold text-slate-900">{completedCount}</p>
+                    </div>
+                </div>
+            </div>
 
-                  const overallStatus = getCandidateOverallStatus(sessions);
+            {/* Filter Search Bar */}
+            <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
+                {/* Input Search */}
+                <div className="relative w-full sm:w-80">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <Input
+                        placeholder="Cari nama, email, atau posisi..."
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        className="pl-10 h-10 rounded-xl text-xs bg-slate-50/50 border-slate-200 focus:bg-white"
+                    />
+                </div>
 
-                  const totalSwitches = sessions.reduce(
-                    (acc, s) => acc + (s.tab_switch_count || 0),
-                    0,
-                  );
+                {/* Filter status */}
+                <div className="flex items-center gap-1.5 w-full sm:w-auto overflow-x-auto pb-1 sm:pb-0">
+                    {[
+                        { label: 'Semua', value: 'all' },
+                        { label: 'Diundang', value: 'invited' },
+                        { label: 'Sedang Mengerjakan', value: 'in_progress' },
+                        { label: 'Selesai', value: 'completed' },
+                    ].map((tab) => (
+                        <button
+                            key={tab.value}
+                            onClick={() => setStatusFilter(tab.value)}
+                            className={`text-xs font-semibold px-3.5 py-1.5 rounded-lg transition-colors whitespace-nowrap ${statusFilter === tab.value
+                                ? 'bg-slate-900 text-white'
+                                : 'text-slate-600 hover:bg-slate-100'
+                                }`}
+                        >
+                            {tab.label}
+                        </button>
+                    ))}
+                </div>
+            </div>
 
-                  const progress = total > 0 ? (completed / total) * 100 : 0;
+            {/* Tabel data kandidat */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+                {loading ? (
+                    <div className="p-8 text-center text-sm text-slate-500">
+                        Memuat data kandidat...
+                    </div>
+                ) : filteredCandidates.length === 0 ? (
+                    <div className="p-12 text-center">
+                        <Users className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+                        <h3 className="font-bold text-slate-800 text-sm">Belum ada kandidat</h3>
+                        <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
+                            {searchQuery
+                                ? 'Tidak ada kandidat yang cocok dengan pencarian Anda.'
+                                : 'Mulai dengan mengundang kandidat pertama Anda untuk mengikuti asesmen.'}
+                        </p>
+                    </div>
+                ) : (
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse">
+                            <thead>
+                                <tr className="border-b border-slate-100 bg-slate-50/60 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                                    <th className="py-3.5 px-6">Kandidat</th>
+                                    <th className="py-3.5 px-6">Posisi</th>
+                                    <th className="py-3.5 px-6">Progress Modul</th>
+                                    <th className="py-3.5 px-6">Hasil per Modul</th>
+                                    <th className="py-3.5 px-6">Integritas (Anti-Cheat)</th>
+                                    <th className="py-3.5 px-6 text-right">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 text-xs text-slate-700">
+                                {filteredCandidates.map((cand) => {
+                                    const sessions = cand.candidate_sessions || []
+                                    const total = sessions.length
+                                    const completed = sessions.filter((s) => s.status === 'completed').length
+                                    const overallStatus = getCandidateOverallStatus(sessions)
+                                    const totalSwitches = sessions.reduce((acc, s) => acc + (s.tab_switch_count || 0), 0)
 
-                  return (
-                    <tr
-                      key={cand.id}
-                      className="border-b border-slate-200 hover:bg-indigo-50/40 transition-colors group"
-                    >
-                      {/* KANDIDAT */}
-                      <td className="py-5 px-6">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 shrink-0 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold text-sm border border-indigo-100">
-                            {getInitials(cand.full_name)}
-                          </div>
+                                    return (
+                                        <tr key={cand.id} className="hover:bg-slate-50/70 transition-colors">
+                                            {/* Info Kandidat */}
+                                            <td className="py-4 px-6">
+                                                <div className="font-bold text-slate-900 text-sm">
+                                                    {cand.full_name}
+                                                </div>
+                                                <div className="text-slate-400 text-[11px] flex items-center gap-2 mt-0.5">
+                                                    <span className="flex items-center gap-1">
+                                                        <Mail className="w-3 h-3" />
+                                                        {cand.email}
+                                                    </span>
+                                                    {cand.phone_number && (
+                                                        <span className="flex items-center gap-1">
+                                                            • <Phone className="w-3 h-3" />
+                                                            {cand.phone_number}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </td>
 
-                          <div className="min-w-0">
-                            <p className="font-bold text-sm text-slate-900 group-hover:text-indigo-700 transition-colors">
-                              {cand.full_name}
-                            </p>
+                                            {/* Posisi */}
+                                            <td className="py-4 px-6 font-medium text-slate-800">
+                                                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 font-semibold text-[11px]">
+                                                    <Briefcase className="w-3 h-3 text-slate-500" />
+                                                    {cand.target_position}
+                                                </div>
+                                            </td>
 
-                            <div className="flex flex-col gap-1 mt-1">
-                              <span className="text-[11px] text-slate-400 flex items-center gap-1.5">
-                                <Mail className="w-3 h-3 shrink-0" />
-                                {cand.email}
-                              </span>
+                                            {/* Progress ujian */}
+                                            <td className="py-4 px-6">
+                                                {overallStatus === 'completed' && (
+                                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-bold text-[10px] border border-emerald-200">
+                                                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
+                                                        Selesai Semua ({completed}/{total})
+                                                    </span>
+                                                )}
+                                                {overallStatus === 'in_progress' && (
+                                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 font-bold text-[10px] border border-amber-200">
+                                                        <span className="w-1.5 h-1.5 rounded-full bg-amber-600 animate-pulse" />
+                                                        Progres ({completed}/{total} Modul)
+                                                    </span>
+                                                )}
+                                                {overallStatus === 'invited' && (
+                                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 font-bold text-[10px] border border-blue-200">
+                                                        <span className="w-1.5 h-1.5 rounded-full bg-blue-600" />
+                                                        Diundang (/{total})
+                                                    </span>
+                                                )}
+                                            </td>
 
-                              {cand.phone_number && (
-                                <span className="text-[11px] text-slate-400 flex items-center gap-1.5">
-                                  <Phone className="w-3 h-3 shrink-0" />
-                                  {cand.phone_number}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-                      {/* POSISI */}
-                      <td className="py-5 px-5">
-                        <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold whitespace-nowrap">
-                          <Briefcase className="w-3.5 h-3.5 text-indigo-500" />
-                          {cand.target_position}
-                        </span>
-                      </td>
-                      {/* PROGRESS MODUL */}
-                      <td className="py-5 px-5">
-                        <div className="w-36 space-y-2">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-semibold text-slate-700">
-                              {completed}/{total} Modul
-                            </span>
+                                            {/* Skor/Nilai per Modul */}
+                                            <td className="py-4 px-6">
+                                                <div className="flex flex-col gap-1">
+                                                    {sessions.map((sess) => (
+                                                        <div key={sess.id} className="text-[11px] flex items-center justify-between gap-3">
+                                                            <span className="text-slate-500 truncate max-w-[140px]">
+                                                                {sess.test_packages?.title || 'Modul Tes'}:
+                                                            </span>
+                                                            <span className="font-bold text-slate-800">
+                                                                {sess.status === 'completed' ? (
+                                                                    sess.total_score !== null ? (
+                                                                        <span className="text-indigo-600 font-extrabold">{sess.total_score}</span>
+                                                                    ) : (
+                                                                        <span className="text-emerald-600 font-semibold">Tuntas</span>
+                                                                    )
+                                                                ) : (
+                                                                    <span className="text-slate-300 font-normal">-</span>
+                                                                )}
+                                                            </span>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </td>
 
-                            <span className="text-[10px] font-bold text-slate-400">
-                              {Math.round(progress)}%
-                            </span>
-                          </div>
+                                            {/* Peringatan pindah tab */}
+                                            <td className="py-4 px-6">
+                                                {totalSwitches > 0 ? (
+                                                    <span className="inline-flex items-center gap-1 text-rose-600 font-semibold text-[11px]">
+                                                        <AlertTriangle className="w-3.5 h-3.5" />
+                                                        {totalSwitches}x Pindah Tab
+                                                    </span>
+                                                ) : (
+                                                    <span className="text-slate-400 text-[11px]">Bersih (0x)</span>
+                                                )}
+                                            </td>
 
-                          <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
-                            <div
-                              className={`
-                                h-full rounded-full transition-all duration-500
-                                ${
-                                  overallStatus === "completed"
-                                    ? "bg-emerald-500"
-                                    : overallStatus === "in_progress"
-                                      ? "bg-indigo-500"
-                                      : "bg-slate-300"
-                                }
-                              `}
-                              style={{ width: `${progress}%` }}
-                            />
-                          </div>
+                                            {/* Tombol Aksi */}
+                                            <td className="py-4 px-6 text-right">
+                                                <div className="flex items-center justify-end gap-2">
+                                                    {/* Tombol Rapor Psikogram */}
+                                                    <ModalPsychogram candidate={cand} />
 
-                          <div>
-                            {overallStatus === "completed" && (
-                              <span className="text-[10px] font-semibold text-emerald-600">
-                                Selesai
-                              </span>
-                            )}
+                                                    {/* Tombol Review Lembar Jawaban */}
+                                                    <ModalReviewAnswers candidate={cand} />
 
-                            {overallStatus === "in_progress" && (
-                              <span className="text-[10px] font-semibold text-indigo-600">
-                                Sedang Berlangsung
-                              </span>
-                            )}
+                                                    {/* Tombol kirim WA */}
+                                                    <button
+                                                        onClick={() => handleSendWhatsApp(cand)}
+                                                        title="Kirim Undangan via WhatsApp"
+                                                        className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-emerald-50 hover:text-emerald-600 hover:border-emerald-200 transition-colors">
+                                                            <MessageCircle className="w-4 h-4 text-emerald-600" />
+                                                    </button>
 
-                            {overallStatus === "invited" && (
-                              <span className="text-[10px] font-semibold text-slate-400">
-                                Menunggu Pengerjaan
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </td>
-                      {/* HASIL ASESMEN */}
-                      <td className="py-5 px-5">
-                        <div className="space-y-2 min-w-[130px]">
-                          {sessions.length > 0 ? (
-                            sessions.map((sess) => (
-                              <div
-                                key={sess.id}
-                                className="flex items-center justify-between gap-3"
-                              >
-                                <span className="text-[11px] text-slate-500 truncate max-w-[125px]">
-                                  {sess.test_packages?.title || "Modul Tes"}
-                                </span>
+                                                    {/* Tombol Kirim Email */}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleSendEmail(cand)}
+                                                        title="Kirim Undangan via Email"
+                                                        className="rounded-lg border border-slate-200 p-1.5 text-slate-600 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600"
+                                                    >
+                                                        <Mail className="h-4 w-4 text-blue-600" />
+                                                    </button>
 
-                                <span className="text-xs font-bold text-slate-800 shrink-0">
-                                  {sess.status === "completed" ? (
-                                    sess.total_score !== null ? (
-                                      <span className="text-indigo-600">
-                                        {sess.total_score}
-                                      </span>
-                                    ) : (
-                                      <span className="text-emerald-600">
-                                        Tuntas
-                                      </span>
+                                                    {/* Salin Tautan Ujian */}
+                                                    <button
+                                                        onClick={() => handleCopyLink(cand.access_token)}
+                                                        title="Salin Tautan Ujian"
+                                                        className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-indigo-600 transition-colors"
+                                                    >
+                                                        {copiedToken === cand.access_token ? (
+                                                            <Check className="w-4 h-4 text-emerald-600" />
+                                                        ) : (
+                                                            <Copy className="w-4 h-4" />
+                                                        )}
+                                                    </button>
+
+                                                    {/* Buka Layar Ujian */}
+                                                    {/* <a
+                                                        href={`/exam/${cand.access_token}`}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        title="Buka Layar Ujian"
+                                                        className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-indigo-600 transition-colors"
+                                                    >
+                                                        <ExternalLink className="w-4 h-4" />
+                                                    </a> */}
+
+                                                    {/* Tombol Hapus Kandidat */}
+                                                    <button onClick={
+                                                        () => handleDeleteCandidate(cand.id, cand.full_name)
+                                                    } title="Hapus Kandidat"
+                                                        className="p-1.5 rounded-lg border border-slate-200 text-slate-400 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 transition-colors">
+                                                        <Trash2 className="w-4 h-4" />
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
                                     )
-                                  ) : (
-                                    <span className="text-slate-300">-</span>
-                                  )}
-                                </span>
-                              </div>
-                            ))
-                          ) : (
-                            <span className="text-xs text-slate-400">
-                              Belum ada hasil
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      {/* INTEGRITAS */}
-                      <td className="py-5 px-5">
-                        {totalSwitches > 0 ? (
-                          <div className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-100">
-                            <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
-
-                            <span className="text-[11px] font-bold text-rose-600 whitespace-nowrap">
-                              {totalSwitches}x Pindah Tab
-                            </span>
-                          </div>
-                        ) : (
-                          <div className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-100">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-
-                            <span className="text-[11px] font-semibold text-emerald-700">
-                              Bersih (0x)
-                            </span>
-                          </div>
-                        )}
-                      </td>
-                      {/* AKSI */}
-                      <td className="py-5 px-6">
-                        <div className="flex items-center justify-end gap-2">
-                          <button
-                            onClick={() => handleCopyLink(cand.access_token)}
-                            title="Salin Tautan Ujian"
-                            className={`
-                              w-9 h-9 rounded-xl border
-                              flex items-center justify-center
-                              transition-all duration-200
-                              ${
-                                copiedToken === cand.access_token
-                                  ? "bg-emerald-50 border-emerald-200 text-emerald-600"
-                                  : "bg-white border-slate-200 text-slate-500 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-600"
-                              }
-                            `}
-                          >
-                            {copiedToken === cand.access_token ? (
-                              <Check className="w-4 h-4" />
-                            ) : (
-                              <Copy className="w-4 h-4" />
-                            )}
-                          </button>
-
-                          <a
-                            href={`/exam/${cand.access_token}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title="Buka Halaman Ujian"
-                            className="w-9 h-9 rounded-xl border border-slate-200 bg-white text-slate-500 flex items-center justify-center hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-600 transition-all duration-200"
-                          >
-                            <ExternalLink className="w-4 h-4" />
-                          </a>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* FOOTER TABEL */}
-
-        {!loading && filteredCandidates.length > 0 && (
-          <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between">
-            <p className="text-xs text-slate-500">
-              Menampilkan{" "}
-              <span className="font-bold text-slate-700">
-                {filteredCandidates.length}
-              </span>{" "}
-              kandidat
-            </p>
-
-            <span className="text-[11px] text-slate-400">
-              PsychoTest HR Enterprise Edition
-            </span>
-          </div>
-        )}
-      </div>
-    </div>
-  );
+                                })}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </div>
+        </div>
+    )
 }

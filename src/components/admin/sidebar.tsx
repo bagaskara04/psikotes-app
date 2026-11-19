@@ -5,13 +5,15 @@ import React from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import {
-  LayoutDashboard,
-  Users,
+  Award,
   BookOpen,
+  LayoutDashboard,
   LogOut,
   Menu,
-  X,
   Monitor,
+  SlidersHorizontal,
+  Users,
+  X,
 } from 'lucide-react'
 
 interface SidebarProps {
@@ -25,20 +27,98 @@ export function Sidebar({
 }: SidebarProps) {
   const pathname = usePathname()
   const router = useRouter()
+  const [userProfile, setUserProfile] = React.useState<{
+    full_name: string
+    role: string
+    email: string
+  }>({
+    full_name: 'Admin User',
+    role: 'HR Admin',
+    email: 'admin@perusahaan.com'
+  })
+
+  React.useEffect(() => {
+    const loadProfile = () => {
+      try {
+        const stored = localStorage.getItem('admin_user')
+        if (stored) {
+          const parsed = JSON.parse(stored)
+          setUserProfile({
+            full_name: parsed.full_name || 'Admin User',
+            role: parsed.role === 'superadmin' ? 'Super Admin' : 'HR Admin',
+            email: parsed.email || 'admin@perusahaan.com',
+          })
+        }
+      } catch (e) {
+        console.error(e)
+      }
+    }
+
+    loadProfile()
+
+    // fetch data terbaru dari /api/profile
+    const syncProfile = async () => {
+      try {
+        const token = localStorage.getItem('access_token')
+        if (!token) return
+        const res = await fetch('/api/profile', {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+        const json = await res.json()
+        if (json.success && json.data) {
+          const d = json.data
+          setUserProfile({
+            full_name: d.full_name || 'Admin User',
+            role: d.role === 'superadmin' ? 'Super Admin' : 'HR Admin',
+            email: d.email || 'admin@perusahaan.com',
+          })
+          localStorage.setItem('admin_user', JSON.stringify(d))
+        }
+      } catch (e) {
+        console.error(e)
+      }
+    }
+
+    syncProfile()
+
+    // Listener agar sidebar otomatis update atau menyesuaikan
+    window.addEventListener('profileUpdated', loadProfile)
+    return () => window.removeEventListener('profileUpdated', loadProfile)
+  }, [])
+
+  // Fungsi pembuat 2 huruf inisial
+  const getInitials = (name: string) => {
+    if (!name) return 'AD'
+    const words = name.trim().split(' ')
+    if (words.length >= 2) {
+      return (words[0][0] + words[1][0]).toUpperCase()
+    }
+    return name.substring(0, 2).toUpperCase()
+  }
 
   const menuItems = [
     {
-      name: 'Dashboard Overview',
+      label: 'Dashboard Overview',
       href: '/dashboard',
       icon: LayoutDashboard,
     },
     {
-      name: 'Manajemen Kandidat',
+      label: 'Peringkat & SPK',
+      href: '/ranking',
+      icon: Award,
+    },
+    {
+      label: 'Kriteria & Bobot SPK',
+      href: '/kriteria',
+      icon: SlidersHorizontal,
+    },
+    {
+      label: 'Manajemen Kandidat',
       href: '/kandidat',
       icon: Users,
     },
     {
-      name: 'Bank Soal Psikotes',
+      label: 'Bank Soal Psikotes',
       href: '/bank-soal',
       icon: BookOpen,
     },
@@ -46,6 +126,7 @@ export function Sidebar({
 
   const handleLogout = () => {
     localStorage.removeItem('access_token')
+    localStorage.removeItem('admin_user')
     router.replace('/login')
   }
 
@@ -102,67 +183,49 @@ export function Sidebar({
 
         {menuItems.map((item) => {
           const Icon = item.icon
-          const isActive = pathname === item.href
+          const isActive =
+            pathname === item.href || pathname.startsWith(`${item.href}/`)
 
           return (
             <Link
               key={item.href}
               href={item.href}
-              title={isCollapsed ? item.name : ''}
-              className={`flex items-center gap-3 rounded-xl px-3 py-3 transition-all ${
+              title={isCollapsed ? item.label : undefined}
+              className={`flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium transition-all duration-200 ${
                 isActive
-                  ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-lg shadow-indigo-900/30'
-                  : 'text-slate-400 hover:bg-white/10 hover:text-white'
-              } ${isCollapsed ? 'justify-center' : ''}`}
+                  ? 'bg-gradient-to-r from-indigo-600 to-indigo-500 text-white shadow-lg shadow-indigo-600/30'
+                  : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'
+              }`}
             >
-              <Icon size={21} className="shrink-0" />
-
-              {!isCollapsed && (
-                <span className="text-sm font-medium">
-                  {item.name}
-                </span>
-              )}
+              <Icon className={`h-5 w-5 shrink-0 ${isActive ? 'text-white' : 'text-slate-400'}`} />
+              {!isCollapsed && <span>{item.label}</span>}
             </Link>
           )
         })}
       </nav>
 
-
-{/* Profil Pengguna dan Logout */}
-<div className="border-t border-white/10 p-3">
-  <div
-    className={`flex items-center gap-3 rounded-xl px-2 py-3 ${
-      isCollapsed ? 'justify-center' : ''
-    }`}
-  >
-    {/* Satu Avatar Pengguna */}
-    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/20 bg-[#080D19] text-sm font-semibold text-white">
-      N
-    </div>
-
-    {/* Informasi Pengguna */}
-    {!isCollapsed && (
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-xs font-semibold text-white">
-          Recruitment Team
-        </p>
-        <p className="truncate text-[10px] text-slate-400">
-          hr@perusahaan.com
-        </p>
+      {/* Profil HR & Tombol Logout */}
+      <div className="m-3 flex items-center justify-between rounded-xl border-t border-slate-800/80 bg-slate-900/60 p-3">
+        <div className="flex items-center gap-2.5 overflow-hidden">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-700 bg-slate-800 text-xs font-bold tracking-wider text-indigo-400">
+            {getInitials(userProfile.full_name)}
+          </div>
+          {!isCollapsed && (
+            <div className="overflow-hidden">
+              <p className="truncate text-xs font-semibold text-white">{userProfile.full_name}</p>
+              <p className="truncate text-[10px] text-slate-400">{userProfile.email}</p>
+            </div>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={handleLogout}
+          title="Keluar / Logout"
+          className="shrink-0 rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-800/80 hover:text-rose-400"
+        >
+          <LogOut className="w-4 h-4" />
+        </button>
       </div>
-    )}
-
-    {/* Logout */}
-    <button
-      type="button"
-      onClick={handleLogout}
-      title="Logout"
-      className="shrink-0 rounded-lg p-2 text-slate-400 transition hover:bg-white/10 hover:text-white"
-    >
-      <LogOut size={17} />
-    </button>
-  </div>
-</div>
-</aside>
-)
+    </aside>
+  )
 }

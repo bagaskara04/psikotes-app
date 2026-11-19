@@ -69,6 +69,16 @@ CREATE TABLE IF NOT EXISTS candidate_answers (
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS admin_profiles (
+  id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  full_name TEXT NOT NULL DEFAULT 'Admin User',
+  company_name TEXT DEFAULT 'Perusahaan',
+  phone_number TEXT,
+  role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('superadmin', 'admin')),
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
 -- Masukkan Data Awal (Dummy) Persis Seperti di Gambar Referensi Anda!
 INSERT INTO test_packages (title, category, description, duration_minutes, question_count) VALUES
 (
