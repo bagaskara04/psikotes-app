@@ -1,105 +1,168 @@
+
 'use client'
 
 import React from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { LayoutDashboard, Users, BookOpen, Monitor, LogOut } from 'lucide-react'
+import {
+  LayoutDashboard,
+  Users,
+  BookOpen,
+  LogOut,
+  Menu,
+  X,
+  Monitor,
+} from 'lucide-react'
 
-export function Sidebar() {
+interface SidebarProps {
+  isCollapsed: boolean
+  setIsCollapsed: (value: boolean) => void
+}
+
+export function Sidebar({
+  isCollapsed,
+  setIsCollapsed,
+}: SidebarProps) {
   const pathname = usePathname()
   const router = useRouter()
 
-  const navItems = [
+  const menuItems = [
     {
-      label: 'Dashboard Overview',
+      name: 'Dashboard Overview',
       href: '/dashboard',
       icon: LayoutDashboard,
     },
     {
-      label: 'Manajemen Kandidat',
+      name: 'Manajemen Kandidat',
       href: '/kandidat',
       icon: Users,
     },
     {
-      label: 'Bank Soal Psikotes',
+      name: 'Bank Soal Psikotes',
       href: '/bank-soal',
       icon: BookOpen,
     },
   ]
 
-  const handleLogout = async () => {
-    try {
-      await fetch('/api/auth/logout', { method: 'POST' })
-    } catch (e) {
-      // ignore
-    } finally {
-      localStorage.removeItem('access_token')
-      localStorage.removeItem('admin_user')
-      document.cookie = 'access_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT'
-      router.refresh()
-      router.push('/login')
-    }
+  const handleLogout = () => {
+    localStorage.removeItem('access_token')
+    router.replace('/login')
   }
 
   return (
-    <aside className="w-64 bg-[#0F172A] text-slate-300 flex flex-col justify-between shrink-0 fixed h-screen z-20">
-      <div>
-        {/* Logo dan judul */}
-        <div className="p-6 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-md shadow-indigo-500/20">
-            <Monitor className="w-5 h-5" />
+    <aside
+      className={`fixed left-0 top-0 z-50 flex h-screen flex-col bg-[#0F172A] text-white transition-all duration-300 ${
+        isCollapsed ? 'w-20' : 'w-64'
+      }`}
+    >
+      {/* Logo dan Header */}
+      <div
+        className={`flex min-h-[80px] items-center border-b border-white/10 ${
+          isCollapsed
+            ? 'flex-col justify-center gap-2 px-2 py-3'
+            : 'justify-between px-4'
+        }`}
+      >
+        {/* Logo */}
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 shadow-lg shadow-indigo-500/20">
+            <Monitor size={19} className="text-white" />
           </div>
-          <div>
-            <h1 className="font-bold text-white text-base leading-tight tracking-wide">
-              PsychoTest HR
-            </h1>
-            <p className="text-xs text-slate-400 font-medium">Enterprise Edition</p>
-          </div>
+
+          {!isCollapsed && (
+            <div className="min-w-0">
+              <h1 className="whitespace-nowrap text-sm font-bold tracking-wide">
+                PsychoTest HR
+              </h1>
+              <p className="whitespace-nowrap text-[10px] text-slate-400">
+                Enterprise Edition
+              </p>
+            </div>
+          )}
         </div>
 
-        {/* Menu Navigasi */}
-        <nav className="mt-4 px-3 space-y-1.5">
-          {navItems.map((item) => {
-            const Icon = item.icon
-            const isActive = pathname.startsWith(item.href)
-
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-all duration-200 ${
-                  isActive
-                    ? 'bg-gradient-to-r from-indigo-600 to-indigo-500 text-white shadow-lg shadow-indigo-600/30'
-                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-                }`}
-              >
-                <Icon className={`w-5 h-5 ${isActive ? 'text-white' : 'text-slate-400'}`} />
-                <span>{item.label}</span>
-              </Link>
-            )
-          })}
-        </nav>
-      </div>
-
-      {/* Profil HR & Tombol Logout */}
-      <div className="p-3 border-t border-slate-800/80 m-3 bg-slate-900/60 rounded-xl flex items-center justify-between">
-        <div className="flex items-center gap-2.5 overflow-hidden">
-          <div className="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-indigo-400 font-bold text-xs tracking-wider shrink-0">
-            HR
-          </div>
-          <div className="overflow-hidden">
-            <p className="text-xs font-semibold text-white truncate">Recruitment Team</p>
-            <p className="text-[10px] text-slate-400 truncate">hr@perusahaan.com</p>
-          </div>
-        </div>
+        {/* Tombol Toggle */}
         <button
-          onClick={handleLogout}
-          title="Keluar / Logout"
-          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-800/80 transition-colors shrink-0"
+          type="button"
+          onClick={() => setIsCollapsed(!isCollapsed)}
+          className="shrink-0 rounded-lg p-2 text-slate-300 transition hover:bg-white/10 hover:text-white"
+          title={isCollapsed ? 'Perbesar sidebar' : 'Perkecil sidebar'}
         >
-          <LogOut className="w-4 h-4" />
+          {isCollapsed ? <Menu size={20} /> : <X size={20} />}
         </button>
       </div>
-    </aside>
-  )
+
+      {/* Menu Navigasi */}
+      <nav className="flex-1 space-y-2 px-3 py-6">
+        {!isCollapsed && (
+          <p className="mb-4 px-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
+            Main Menu
+          </p>
+        )}
+
+        {menuItems.map((item) => {
+          const Icon = item.icon
+          const isActive = pathname === item.href
+
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              title={isCollapsed ? item.name : ''}
+              className={`flex items-center gap-3 rounded-xl px-3 py-3 transition-all ${
+                isActive
+                  ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-lg shadow-indigo-900/30'
+                  : 'text-slate-400 hover:bg-white/10 hover:text-white'
+              } ${isCollapsed ? 'justify-center' : ''}`}
+            >
+              <Icon size={21} className="shrink-0" />
+
+              {!isCollapsed && (
+                <span className="text-sm font-medium">
+                  {item.name}
+                </span>
+              )}
+            </Link>
+          )
+        })}
+      </nav>
+
+
+{/* Profil Pengguna dan Logout */}
+<div className="border-t border-white/10 p-3">
+  <div
+    className={`flex items-center gap-3 rounded-xl px-2 py-3 ${
+      isCollapsed ? 'justify-center' : ''
+    }`}
+  >
+    {/* Satu Avatar Pengguna */}
+    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/20 bg-[#080D19] text-sm font-semibold text-white">
+      N
+    </div>
+
+    {/* Informasi Pengguna */}
+    {!isCollapsed && (
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-xs font-semibold text-white">
+          Recruitment Team
+        </p>
+        <p className="truncate text-[10px] text-slate-400">
+          hr@perusahaan.com
+        </p>
+      </div>
+    )}
+
+    {/* Logout */}
+    <button
+      type="button"
+      onClick={handleLogout}
+      title="Logout"
+      className="shrink-0 rounded-lg p-2 text-slate-400 transition hover:bg-white/10 hover:text-white"
+    >
+      <LogOut size={17} />
+    </button>
+  </div>
+</div>
+</aside>
+)
 }
