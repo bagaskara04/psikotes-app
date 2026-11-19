@@ -12,7 +12,8 @@ import {
     Loader2,
     Check,
     Lock,
-    Maximize
+    Maximize,
+    Bookmark
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
@@ -29,6 +30,17 @@ export default function ExamActiveRoomPage() {
     // Map Jawaban
     const [answers, setAnswers] = useState<{ [qId: string]: string }>({})
     const [savingId, setSavingId] = useState<string | null>(null)
+
+    // State soal ditandai ragu ragu
+    const [flagged, setFlagged] = useState<{ [qId: string]: boolean }>({})
+
+    // fungsi toggle anda ragu ragu
+    const toggleFlagged = (questionId: string) => {
+        setFlagged((prev) => ({
+            ...prev,
+            [questionId]: !prev[questionId]
+        }))
+    }
 
     // timer (dalam detik)
     const [timeLeft, setTimeLeft] = useState<number>(1800) // default 30 menit
@@ -268,11 +280,10 @@ export default function ExamActiveRoomPage() {
 
                         {/* countdown timer */}
                         <div
-                            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl border font-mono font-bold text-sm sm:text-base shadow-sm ${
-                                isTimeCritical
-                                    ? 'bg-rose-50 border-rose-300 text-rose-600 animate-pulse'
-                                    : 'bg-slate-900 border-slate-800 text-white'
-                            }`}
+                            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl border font-mono font-bold text-sm sm:text-base shadow-sm ${isTimeCritical
+                                ? 'bg-rose-50 border-rose-300 text-rose-600 animate-pulse'
+                                : 'bg-slate-900 border-slate-800 text-white'
+                                }`}
                         >
                             <Clock className={`w-4 h-4 ${isTimeCritical ? 'text-rose-600' : 'text-indigo-400'}`} />
                             <span>{formatTime(timeLeft)}</span>
@@ -336,25 +347,22 @@ export default function ExamActiveRoomPage() {
                                                 key={opt.id}
                                                 type="button"
                                                 onClick={() => handleSelectOption(currentQ.id, opt.id)}
-                                                className={`w-full text-left p-4 rounded-2xl border transition-all flex items-center gap-4 ${
-                                                    isSelected
-                                                        ? 'border-indigo-600 bg-indigo-50/60 shadow-sm shadow-indigo-500/10'
-                                                        : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50/50 bg-white'
-                                                }`}
+                                                className={`w-full text-left p-4 rounded-2xl border transition-all flex items-center gap-4 ${isSelected
+                                                    ? 'border-indigo-600 bg-indigo-50/60 shadow-sm shadow-indigo-500/10'
+                                                    : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50/50 bg-white'
+                                                    }`}
                                             >
                                                 <div
-                                                    className={`w-8 h-8 rounded-xl font-bold text-xs flex items-center justify-center shrink-0 border transition-colors ${
-                                                        isSelected
-                                                            ? 'bg-indigo-600 text-white border-indigo-600'
-                                                            : 'bg-slate-100 text-slate-700 border-slate-200'
-                                                    }`}
+                                                    className={`w-8 h-8 rounded-xl font-bold text-xs flex items-center justify-center shrink-0 border transition-colors ${isSelected
+                                                        ? 'bg-indigo-600 text-white border-indigo-600'
+                                                        : 'bg-slate-100 text-slate-700 border-slate-200'
+                                                        }`}
                                                 >
                                                     {opt.option_label}
                                                 </div>
                                                 <span
-                                                    className={`text-sm ${
-                                                        isSelected ? 'font-semibold text-indigo-950' : 'text-slate-800'
-                                                    }`}
+                                                    className={`text-sm ${isSelected ? 'font-semibold text-indigo-950' : 'text-slate-800'
+                                                        }`}
                                                 >
                                                     {opt.option_text}
                                                 </span>
@@ -368,7 +376,7 @@ export default function ExamActiveRoomPage() {
                         )}
 
                         {/* Tombol navigasi bawah */}
-                        <div className="flex items-center justify-between border-t border-slate-100 pt-6 mt-8">
+                        <div className="flex items-center justify-between border-t border-slate-100 pt-6 mt-8 flex-wrap gap-3">
                             <Button
                                 variant="outline"
                                 disabled={currentIdx === 0}
@@ -378,6 +386,17 @@ export default function ExamActiveRoomPage() {
                                 <ChevronLeft className="w-4 h-4" />
                                 <span>Sebelumnya</span>
                             </Button>
+
+                            {currentQ && (
+                                <button type="button"
+                                    onClick={() => toggleFlagged(currentQ.id)}
+                                    className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 border transition-all ${flagged[currentQ.id] ? 'bg-amber-400 text-amber-950 border-amber-500 shadow-sm shadow-amber-400/20' : 'bg-amber-50/70 text-amber-700 border-amber-200 hover:bg-amber-100/70'
+                                        }`}
+                                >
+                                    <Bookmark className={`w-3.5 h-3.5 ${flagged[currentQ.id] ? 'fill-amber-950' : ''}`} />
+                                    <span>{flagged[currentQ.id] ? 'Ditandai Ragu-Ragu' : 'Tandai Ragu-Ragu'}</span>
+                                </button>
+                            )}
 
                             <div className="flex items-center gap-2">
                                 {currentIdx < totalQuestions - 1 ? (
@@ -411,25 +430,37 @@ export default function ExamActiveRoomPage() {
                             </p>
                         </div>
 
-                        {/* Grid Tombol Nomor */}
+                        {/* Grid Tombol Nomor Soal */}
                         <div className="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-4 gap-2">
                             {questions.map((q, idx) => {
                                 const isAnswered = !!answers[q.id]
+                                const isFlagged = !!flagged[q.id]
                                 const isCurrent = currentIdx === idx
+
+                                // warna nomor soal: kuning(ragu), hijau (dijawab), abu (kosong/belum dijawab)
+
+                                let btnColor = 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                if (isFlagged) {
+                                    btnColor = 'bg-amber-400 text-amber-950 font-black shadow-xs'
+                                } else if (isAnswered) {
+                                    btnColor = 'bg-emerald-500 text-white font-bold'
+                                }
+
+                                if (isCurrent) {
+                                    btnColor += ' ring-2 ring-indigo-600 ring-offset-2'
+                                }
 
                                 return (
                                     <button
                                         key={q.id}
                                         onClick={() => setCurrentIdx(idx)}
-                                        className={`h-10 rounded-xl font-bold text-xs flex items-center justify-center transition-all ${
-                                            isCurrent
-                                                ? 'ring-2 ring-indigo-600 ring-offset-2 bg-indigo-600 text-white'
-                                                : isAnswered
-                                                ? 'bg-emerald-500 text-white'
-                                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                                        }`}
+                                        className={`h-10 rounded-xl font-bold text-xs flex items-center justify-center transition-all relative ${btnColor}`}
                                     >
-                                        {idx + 1}
+                                        <span>{idx + 1}</span>
+                                        {/* Titik kecil sudah dijawab tapi ditandai ragu ragu */}
+                                        {isFlagged && isAnswered && (
+                                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-700 absolute top-1.5 right-1.5" />
+                                        )}
                                     </button>
                                 )
                             })}
@@ -442,12 +473,16 @@ export default function ExamActiveRoomPage() {
                                 <span>Sudah Dijawab</span>
                             </div>
                             <div className="flex items-center gap-2">
-                                <span className="w-3.5 h-3.5 rounded bg-indigo-600 shrink-0" />
-                                <span>Soal Sedang Aktif</span>
+                                <span className="w-3.5 h-3.5 rounded-md bg-amber-400 shrink-0" />
+                                <span>Ragu-Ragu</span>
                             </div>
                             <div className="flex items-center gap-2">
-                                <span className="w-3.5 h-3.5 rounded bg-slate-100 border border-slate-200 shrink-0"></span>
+                                <span className="w-3.5 h-3.5 rounded-md bg-slate-100 border border-slate-200 shrink-0"></span>
                                 <span>Belum Dijawab</span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <span className="w-3.5 h-3.5 rounded-md bg-white border-2 border-indigo-600 shrink-0" />
+                                <span>Sedang Dikerjakan</span>
                             </div>
                         </div>
                     </div>
@@ -474,7 +509,7 @@ export default function ExamActiveRoomPage() {
 
                                 <p className="text-xs text-slate-600 mt-2 leading-relaxed">
                                     Anda telah terdeteksi meninggalkan halaman ujian sebanyak <strong>{violationCount} kali</strong> (melebihi batas toleransi 3 kali).
-                                    Seluruh catatan pelanggaran ini telah terekam permanen untuk ditinjau oleh tim HR. 
+                                    Seluruh catatan pelanggaran ini telah terekam permanen untuk ditinjau oleh tim HR.
                                     Anda tetap dapat menyelesaikan seluruh soal hingga selesai, namun mohon untuk <strong>tidak berpindah tab lagi</strong>.
                                 </p>
 
@@ -555,10 +590,38 @@ export default function ExamActiveRoomPage() {
                             Selesaikan Asesmen Sekarang?
                         </h3>
 
-                        <p className="text-xs text-slate-500 mt-2 leading-relaxed">
-                            Anda telah menjawab <strong>{answeredCount} dari {totalQuestions} soal</strong>.
-                            Setelah dikirim, seluruh jawaban akan diarsipkan dan dinilai secara permanen.
+                        {/* Rekap Status Pengerjaan */}
+                        <div className="mt-3 p-3.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs text-left space-y-1.5">
+                            <div className="flex justify-between">
+                                <span className="text-slate-500">
+                                    Soal Terjawab Mantap:
+                                </span>
+                                <strong className="text-emerald-700">{answeredCount - Object.values(flagged).filter(Boolean).length} Soal</strong>
+                                <strong className="text-emerald-700">
+                                    {questions.filter((q) => answers[q.id] && !flagged[q.id]).length} Soal
+                                </strong>
+                            </div>
+                            {Object.values(flagged).filter(Boolean).length > 0 && (
+                                <div className="flex justify-between text-amber-700 font-semibold bg-amber-50 px-2 py-0.5 rounded-lg border border-amber-200">
+                                    <span>Masih Ragu-Ragu:</span>
+                                    <span>{Object.values(flagged).filter(Boolean).length} Soal</span>
+                                </div>
+                            )}
+                            <div className="flex justify-between">
+                                <span className="text-slate-500">
+                                    Belum Terjawab:
+                                </span>
+                                <strong className={totalQuestions - answeredCount > 0 ? 'text-rose-600' : 'text-slate-700'}>
+                                    {totalQuestions - answeredCount} Soal
+                                </strong>
+                            </div>
+                        </div>
+
+                        <p className="text-[11px] text-slate-400 mt-2.5 leading-relaxed">
+                            Setelah dikirim, lembar ujian akan terkunci permanen dan dinilai oleh sistem.
                         </p>
+
+                        {/* Tombol Aksi Submit & Batal */}
                         <div className="flex items-center gap-3 mt-6">
                             <Button
                                 variant="outline"

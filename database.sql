@@ -1,82 +1,92 @@
--- 1. Tabel Paket Tes (Sesuai Kartu pada Gambar Referensi)
-CREATE TABLE IF NOT EXISTS test_packages (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  title TEXT NOT NULL,
-  category TEXT NOT NULL CHECK (category IN ('Kepribadian', 'Kognitif', 'Technical', 'Lainnya')),
-  description TEXT,
-  duration_minutes INT NOT NULL DEFAULT 30,
-  question_count INT NOT NULL DEFAULT 0,
-  is_active BOOLEAN DEFAULT TRUE,
-  created_at TIMESTAMPTZ DEFAULT NOW(),
-  updated_at TIMESTAMPTZ DEFAULT NOW()
-);
+-- WARNING: This schema is for context only and is not meant to be run.
+-- Table order and constraints may not be valid for execution.
 
--- 2. Tabel Butir Pertanyaan
-CREATE TABLE IF NOT EXISTS questions (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  package_id UUID REFERENCES test_packages(id) ON DELETE CASCADE,
-  question_order INT NOT NULL,
-  question_text TEXT NOT NULL,
-  image_url TEXT,
-  question_type TEXT NOT NULL DEFAULT 'multiple_choice',
-  created_at TIMESTAMPTZ DEFAULT NOW()
+CREATE TABLE public.test_packages (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  title text NOT NULL,
+  category text NOT NULL CHECK (category = ANY (ARRAY['Kepribadian'::text, 'Kognitif'::text, 'Technical'::text, 'Lainnya'::text])),
+  description text,
+  duration_minutes integer NOT NULL DEFAULT 30,
+  question_count integer NOT NULL DEFAULT 0,
+  is_active boolean DEFAULT true,
+  created_at timestamp with time zone DEFAULT now(),
+  updated_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT test_packages_pkey PRIMARY KEY (id)
 );
-
--- 3. Tabel Opsi Pilihan Jawaban
-CREATE TABLE IF NOT EXISTS question_options (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  question_id UUID REFERENCES questions(id) ON DELETE CASCADE,
-  option_label TEXT NOT NULL,
-  option_text TEXT NOT NULL,
-  score_weight INT DEFAULT 0,
-  disc_category TEXT
+CREATE TABLE public.questions (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  package_id uuid,
+  question_order integer NOT NULL,
+  question_text text NOT NULL,
+  image_url text,
+  question_type text NOT NULL DEFAULT 'multiple_choice'::text,
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT questions_pkey PRIMARY KEY (id),
+  CONSTRAINT questions_package_id_fkey FOREIGN KEY (package_id) REFERENCES public.test_packages(id)
 );
-
--- 4. Tabel Data Kandidat (Pelamar)
-CREATE TABLE IF NOT EXISTS candidates (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  full_name TEXT NOT NULL,
-  email TEXT NOT NULL,
-  phone_number TEXT,
-  target_position TEXT NOT NULL,
-  access_token TEXT UNIQUE DEFAULT gen_random_uuid(),
-  created_at TIMESTAMPTZ DEFAULT NOW()
+CREATE TABLE public.question_options (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  question_id uuid,
+  option_label text NOT NULL,
+  option_text text NOT NULL,
+  score_weight integer DEFAULT 0,
+  disc_category text,
+  CONSTRAINT question_options_pkey PRIMARY KEY (id),
+  CONSTRAINT question_options_question_id_fkey FOREIGN KEY (question_id) REFERENCES public.questions(id)
 );
-
--- 5. Tabel Sesi Ujian Kandidat
-CREATE TABLE IF NOT EXISTS candidate_sessions (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  candidate_id UUID REFERENCES candidates(id) ON DELETE CASCADE,
-  package_id UUID REFERENCES test_packages(id) ON DELETE CASCADE,
-  status TEXT NOT NULL DEFAULT 'invited' CHECK (status IN ('invited', 'in_progress', 'completed', 'expired')),
-  tab_switch_count INT DEFAULT 0,
-  started_at TIMESTAMPTZ,
-  submitted_at TIMESTAMPTZ,
-  expires_at TIMESTAMPTZ,
-  total_score NUMERIC(5,2),
-  result_summary JSONB,
-  created_at TIMESTAMPTZ DEFAULT NOW()
+CREATE TABLE public.candidates (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  full_name text NOT NULL,
+  email text NOT NULL,
+  phone_number text,
+  target_position text NOT NULL,
+  access_token text DEFAULT gen_random_uuid() UNIQUE,
+  created_at timestamp with time zone DEFAULT now(),
+  hiring_stage text DEFAULT 'invited'::text,
+  hr_notes text DEFAULT ''::text,
+  stage_updated_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT candidates_pkey PRIMARY KEY (id)
 );
-
--- 6. Tabel Jawaban Kandidat
-CREATE TABLE IF NOT EXISTS candidate_answers (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  session_id UUID REFERENCES candidate_sessions(id) ON DELETE CASCADE,
-  question_id UUID REFERENCES questions(id) ON DELETE CASCADE,
-  selected_option_id UUID REFERENCES question_options(id),
-  selected_disc_most TEXT,
-  selected_disc_least TEXT,
-  created_at TIMESTAMPTZ DEFAULT NOW()
+CREATE TABLE public.candidate_sessions (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  candidate_id uuid,
+  package_id uuid,
+  status text NOT NULL DEFAULT 'invited'::text CHECK (status = ANY (ARRAY['invited'::text, 'in_progress'::text, 'completed'::text, 'expired'::text])),
+  tab_switch_count integer DEFAULT 0,
+  started_at timestamp with time zone,
+  submitted_at timestamp with time zone,
+  expires_at timestamp with time zone,
+  total_score numeric,
+  result_summary jsonb,
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT candidate_sessions_pkey PRIMARY KEY (id),
+  CONSTRAINT candidate_sessions_candidate_id_fkey FOREIGN KEY (candidate_id) REFERENCES public.candidates(id),
+  CONSTRAINT candidate_sessions_package_id_fkey FOREIGN KEY (package_id) REFERENCES public.test_packages(id)
 );
-
-CREATE TABLE IF NOT EXISTS admin_profiles (
-  id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-  full_name TEXT NOT NULL DEFAULT 'Admin User',
-  company_name TEXT DEFAULT 'Perusahaan',
-  phone_number TEXT,
-  role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('superadmin', 'admin')),
-  created_at TIMESTAMPTZ DEFAULT NOW(),
-  updated_at TIMESTAMPTZ DEFAULT NOW()
+CREATE TABLE public.candidate_answers (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  session_id uuid,
+  question_id uuid,
+  selected_option_id uuid,
+  selected_disc_most text,
+  selected_disc_least text,
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT candidate_answers_pkey PRIMARY KEY (id),
+  CONSTRAINT candidate_answers_session_id_fkey FOREIGN KEY (session_id) REFERENCES public.candidate_sessions(id),
+  CONSTRAINT candidate_answers_question_id_fkey FOREIGN KEY (question_id) REFERENCES public.questions(id),
+  CONSTRAINT candidate_answers_selected_option_id_fkey FOREIGN KEY (selected_option_id) REFERENCES public.question_options(id)
+);
+CREATE TABLE public.admin_profiles (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  full_name text NOT NULL DEFAULT 'Recruitment Team'::text,
+  company_name text NOT NULL DEFAULT 'PT. Green Energi Utama'::text,
+  role text NOT NULL DEFAULT 'HR Admin'::text,
+  created_at timestamp with time zone DEFAULT now(),
+  phone_number text,
+  updated_at timestamp with time zone DEFAULT now(),
+  email text UNIQUE,
+  password text,
+  CONSTRAINT admin_profiles_pkey PRIMARY KEY (id)
 );
 
 -- Masukkan Data Awal (Dummy) Persis Seperti di Gambar Referensi Anda!
