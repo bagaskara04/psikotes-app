@@ -60,6 +60,31 @@ export function ModalPsychogram({ candidate }: ModalPsychogramProps) {
         (discScores.C || 0)
     )
 
+    const mostScores = discSummary?.most_scores || discScores
+    const leastScores = discSummary?.least_scores || { D: 0, I: 0, S: 0, C: 0 }
+    const mirrorScores = discSummary?.disc_scores || {
+        D: (mostScores.D || 0) - (leastScores.D || 0),
+        I: (mostScores.I || 0) - (leastScores.I || 0),
+        S: (mostScores.S || 0) - (leastScores.S || 0),
+        C: (mostScores.C || 0) - (leastScores.C || 0),
+    }
+
+    const getHighestTrait = (scores: { [key: string]: number }) => {
+        let maxTrait = 'D'
+        let maxVal = -999
+        Object.entries(scores).forEach(([trait, val]) => {
+            if (val > maxVal) {
+                maxVal = val
+                maxTrait = trait
+            }
+        })
+        return maxTrait
+    }
+
+    const maskHighest = getHighestTrait(mostScores)
+    const coreHighest = getHighestTrait(leastScores)
+    const mirrorHighest = discSummary?.dominant_trait || getHighestTrait(mirrorScores)
+
     // hitung total pelanggaran anti-cheat
     const totalTabSwitches = sessions.reduce(
         (acc, s) => acc + (s.tab_switch_count || 0),
@@ -481,6 +506,124 @@ export function ModalPsychogram({ candidate }: ModalPsychogramProps) {
                                 })}
                             </div>
 
+                            {/* Grafik 3 resmi DISC: mask, core, dan mirror  */}
+                            <div className="pt-4 border-t border-slate-100 space-y-3">
+                                <div className="flex items-center justify-between">
+                                    <div className="flex items-center justify-between">
+                                        <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                                        <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                                            Analisis 3 Grafik Perilaku (Standar Baku DISC)
+                                        </h4>
+                                    </div>
+                                    <span className="text-[10px] text-slate-400 font-medium">
+                                        Berdasarkan Respon P (Paling) & K (Kurang)
+                                    </span>
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                    {/* Grafik 1: Mask */}
+                                    <div className="p-3.5 rounded-xl border border-indigo-100 bg-indigo-50/30 space-y-2.5">
+                                        <div className="flex items-center justify-between border-b border-indigo-100/60 pb-2">
+                                            <div>
+                                                <span className="text-[10px] font-bold text-indigo-700 uppercase tracking-wider">
+                                                    Grafik 1: Mask
+                                                </span>
+                                                <p className="text-[11px] font-semibold text-slate-800">
+                                                    Perilaku di Tempat Kerja
+                                                </p>
+                                            </div>
+                                            <span className="text-xs font-black text-indigo-700 bg-white px-2 py-0.5 rounded-md border border-indigo-200">
+                                                {maskHighest}
+                                            </span>
+                                        </div>
+                                        <p className="text-[10px] text-slate-500 leading-tight">
+                                            Respon adaptasi dan karakter yang ditampilkan kandidat saat berada di lingkungan sosial/kantor.
+                                        </p>
+                                        <div className="grid grid-cols-4 gap-1.5 pt-1 text-center">
+                                            {[
+                                                { label: 'D', val: mostScores.D || 0, color: 'text-rose-600', bg: 'bg-rose-50' },
+                                                { label: 'I', val: mostScores.I || 0, color: 'text-amber-600', bg: 'bg-amber-50' },
+                                                { label: 'S', val: mostScores.S || 0, color: 'text-emerald-600', bg: 'bg-emerald-50' },
+                                                { label: 'C', val: mostScores.C || 0, color: 'text-indigo-600', bg: 'bg-indigo-50' },
+                                            ].map((col) => (
+                                                <div key={col.label} className={`p-1.5 rounded-lg border border-slate-200/60 ${col.bg}`}>
+                                                    <span className={`text-[10px] font-bold ${col.color}`}>{col.label}</span>
+                                                    <p className="text-xs font-black text-slate-800 mt-0.5">{col.val}</p>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    {/* GRAFIK 2: CORE (UNDER PRESSURE) */}
+                                    <div className="p-3.5 rounded-xl border border-rose-100 bg-rose-50/30 space-y-2.5">
+                                        <div className="flex items-center justify-between border-b border-rose-100/60 pb-2">
+                                            <div>
+                                                <span className="text-[10px] font-bold text-rose-700 uppercase tracking-wider">
+                                                    Grafik 2: Core
+                                                </span>
+                                                <p className="text-[11px] font-semibold text-slate-800">
+                                                    Di Bawah Tekanan / Stres
+                                                </p>
+                                            </div>
+                                            <span className="text-xs font-black text-rose-700 bg-white px-2 py-0.5 rounded-md border border-rose-200">
+                                                {coreHighest}
+                                            </span>
+                                        </div>
+                                        <p className="text-[10px] text-slate-500 leading-tight">
+                                            Karakter asli yang muncul secara spontan saat menghadapi tekanan berat atau situasi darurat.
+                                        </p>
+                                        <div className="grid grid-cols-4 gap-1.5 pt-1 text-center">
+                                            {[
+                                                { label: 'D', val: leastScores.D || 0, color: 'text-rose-600', bg: 'bg-rose-50' },
+                                                { label: 'I', val: leastScores.I || 0, color: 'text-amber-600', bg: 'bg-amber-50' },
+                                                { label: 'S', val: leastScores.S || 0, color: 'text-emerald-600', bg: 'bg-emerald-50' },
+                                                { label: 'C', val: leastScores.C || 0, color: 'text-indigo-600', bg: 'bg-indigo-50' },
+                                            ].map((col) => (
+                                                <div key={col.label} className={`p-1.5 rounded-lg border border-slate-200/60 ${col.bg}`}>
+                                                    <span className={`text-[10px] font-bold ${col.color}`}>{col.label}</span>
+                                                    <p className="text-xs font-black text-slate-800 mt-0.5">{col.val}</p>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    {/* Grafik 3: Mirror (perceived self) */}
+                                    <div className="p-3.5 rounded-xl border border-emerald-100 bg-emerald-50/30 space-y-2.5">
+                                        <div className="flex items-center justify-between border-b border-emerald-100/60 pb-2">
+                                            <div>
+                                                <span className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider">
+                                                    Grafik 3: Mirror
+                                                </span>
+                                                <p className="text-[11px] font-semibold text-slate-800">
+                                                    Karakter Asli Sehari-hari
+                                                </p>
+                                            </div>
+                                            <span className="text-xs font-black text-emerald-700 bg-white px-2 py-0.5 rounded-md border border-emerald-200">
+                                                {mirrorHighest}
+                                            </span>
+                                        </div>
+                                        <p className="text-[10px] text-slate-500 leading-tight">
+                                            Sintesis keseimbangan diri (Selisih M - L) yang membentuk pola perilaku kerja konsisten.
+                                        </p>
+                                        <div className="grid grid-cols-4 gap-1.5 pt-1 text-center">
+                                            {[
+                                                { label: 'D', val: mirrorScores.D || 0, color: 'text-rose-600', bg: 'bg-rose-50' },
+                                                { label: 'I', val: mirrorScores.I || 0, color: 'text-amber-600', bg: 'bg-amber-50' },
+                                                { label: 'S', val: mirrorScores.S || 0, color: 'text-emerald-600', bg: 'bg-emerald-50' },
+                                                { label: 'C', val: mirrorScores.C || 0, color: 'text-indigo-600', bg: 'bg-indigo-50' },
+                                            ].map((col) => (
+                                                <div key={col.label} className={`p-1.5 rounded-lg border border-slate-200/60 ${col.bg}`}>
+                                                    <span className={`text-[10px] font-bold ${col.color}`}>{col.label}</span>
+                                                    <p className="text-xs font-black text-slate-800 mt-0.5">
+                                                        {(col.val > 0) ? `+${col.val}` : col.val}
+                                                    </p>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
                             <div className="mt-4 pt-3 border-t border-slate-100 flex justify-end print:hidden">
                                 <ModalReviewAnswers
                                     candidate={candidate}
@@ -568,6 +711,7 @@ export function ModalPsychogram({ candidate }: ModalPsychogramProps) {
                         </div>
                     )}
                 </div>
+
             </DialogContent>
         </Dialog>
     )

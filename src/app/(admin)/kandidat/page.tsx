@@ -25,6 +25,7 @@ import {
     MessageCircle,
     Sparkles,
     Info,
+    RotateCcw
 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -44,6 +45,11 @@ import {
 import { ModalPsychogram } from '@/components/admin/modal-psychogram'
 import { ModalImportCandidates } from '@/components/admin/modal-import-candidates'
 import { ModalReviewAnswers } from '@/components/admin/modal-review-answers'
+import {
+    ModalInvitationTemplate,
+    formatWhatsAppInvitation,
+    formatEmailInvitation
+} from '@/components/admin/modal-invitation-template'
 import {
     AllPositionPresets,
     getPresetForPosition,
@@ -91,7 +97,7 @@ interface PackageItem {
     question_count: number
 }
 
-type StatusFilter = 'all' | 'invited' | 'in_progress' | 'completed'
+type StatusFilter = 'all' | 'invited' | 'in_progress' | 'completed' | 'expired'
 
 // =====================================================
 // MAIN COMPONENT
@@ -100,6 +106,10 @@ type StatusFilter = 'all' | 'invited' | 'in_progress' | 'completed'
 export default function CandidateManagementPage() {
     const [candidates, setCandidates] = useState<CandidateItem[]>([])
     const [packages, setPackages] = useState<PackageItem[]>([])
+
+    const [positionFilter, setPositionFilter] = useState<string>('all')
+    const [selectedIds, setSelectedIds] = useState<string[]>([])
+    const [bulkLoading, setBulkLoading] = useState(false)
 
     const [loading, setLoading] = useState(true)
     const [searchQuery, setSearchQuery] = useState('')
@@ -266,6 +276,40 @@ export default function CandidateManagementPage() {
     }
 
     // =====================================================
+    // RESET EXAM CANDIDATE
+    // =====================================================
+    const handleResetExam = async (candidateId: string, candidateName: string) => {
+        const isConfirmed = confirm(
+            `Apakah Anda yakin ingin me-reset ujian kandidat "${candidateName}"?\n\n` +
+            `Konsekuensi:\n` +
+            `1. Seluruh lembar jawaban yang tersimpan akan dikosongkan. \n` +
+            `2. Status ujian akan kembali ke "Diundang".\n` +
+            `3. Catatan pelanggaran anti-cheat dan skor akan kembali ke 0.\n` +
+            `4. Masa berlaku token otomatis diperpanjang +3 hari ke depan. \n\n` +
+            `Kandidat dapat langsung mengerjakan ujian kembali melalui tautan yang sama.`
+        )
+
+        if (!isConfirmed) return
+
+        try {
+            const res = await fetch(`/api/candidates/${candidateId}/reset`, {
+                method: 'POST'
+            })
+            const result = await res.json()
+
+            if (result.success) {
+                alert(result.message)
+                fetchCandidates()
+            } else {
+                alert(result.error || 'Gagal me-reset ujian.')
+            }
+        } catch (err) {
+            console.error('Error resetting exam:', err)
+            alert('Terjadi kesalahan jaringan saat me-reset ujian.')
+        }
+    }
+
+    // =====================================================
     // EXPORT CSV
     // =====================================================
 
@@ -367,7 +411,7 @@ export default function CandidateManagementPage() {
         }
 
         const origin = typeof window !== 'undefined' ? window.location.origin : ''
-        const examUrl = `${origin}/exam/${cand.access_token}`
+        // const examUrl = `${origin}/exam/${cand.access_token}`
 
         const firstSession = cand.candidate_sessions?.[0]
         const expiryText = firstSession?.expires_at
@@ -380,47 +424,28 @@ export default function CandidateManagementPage() {
             }) + ' WIB'
             : '3 hari sejak pesan ini diterima'
 
-        const message = `Halo *${cand.full_name}*,
-Selamat! Lamaran Anda untuk posisi *${cand.target_position}* di perusahaan kami telah memasuki tahap Asesmen Psikotes Online.
-Silakan akses lembar ujian Anda melalui tautan resmi berikut:
-👉 ${examUrl}
-
-📌 *Petunjuk & Tata Tertib Ujian:*
-1. Gunakan perangkat laptop/PC dengan koneksi internet yang stabil.
-2. Dilarang berpindah tab/jendela selama ujian (sistem dilengkapi deteksi anti-cheat otomatis).
-3. Kerjakan di ruangan yang tenang dan kondusif.
-
-*Batas Pengerjaan:* Berlaku s/d ${expiryText}
-Semoga berhasil dalam proses asesmen ini!
-
-Salam hangat,
-*Tim Rekrutmen & HR*`
-
+        const message = formatWhatsAppInvitation(cand, origin, expiryText)
         window.open(`https://wa.me/${cleanedPhone}?text=${encodeURIComponent(message)}`, '_blank')
     }
 
     const handleSendEmail = (cand: CandidateItem) => {
         const origin = typeof window !== 'undefined' ? window.location.origin : ''
-        const examUrl = `${origin}/exam/${cand.access_token}`
-        const subject = `[Undangan Asesmen Psikotes Online] - ${cand.target_position} - ${cand.full_name}`
-        const body = `Yth. ${cand.full_name},
+        const firstSession = cand.candidate_sessions?.[0]
+        const expiryText = firstSession?.expires_at
+            ? new Date(firstSession.expires_at).toLocaleDateString('id-ID', {
+                day: 'numeric',
+                month: 'long',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
+            }) + ' WIB'
+            : '3 hari sejak pesan ini diterima'
 
-Terima kasih atas ketertarikan Anda melamar untuk posisi ${cand.target_position} di perusahaan kami.
-Kami mengundang Anda untuk mengikuti tahapan Asesmen Psikotes Online melalui tautan resmi khusus Anda di bawah ini:
-${examUrl}
+        const { subject, body } = formatEmailInvitation(cand, origin, expiryText)
+        // tab baru gmail
+        const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(cand.email)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
 
-Petunjuk Pengerjaan:
-1. Pastikan Anda menggunakan perangkat laptop/komputer dengan browser versi terbaru.
-2. Selama ujian berlangsung, mohon tidak berpindah tab atau meminimalkan jendela karena aktivitas tersebut tercatat otomatis oleh sistem integritas kami.
-3. Seluruh jawaban Anda tersimpan secara otomatis (auto-save).
-
-Apabila Anda mengalami kendala teknis saat mengakses tautan ujian, silakan membalas email ini.
-Semoga sukses dalam proses asesmen.
-
-Hormat kami,
-Tim Rekrutmen & HR`
-
-        window.location.href = `mailto:${cand.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+        window.open(gmailUrl, '_blank')
     }
 
     // =====================================================
@@ -453,12 +478,25 @@ Tim Rekrutmen & HR`
 
         const total = sessions.length
         const completed = sessions.filter((s) => s.status === 'completed').length
-        const inProgress = sessions.filter((s) => s.status === 'in_progress').length
 
         if (completed === total) {
             return 'completed'
         }
 
+        const now = new Date()
+        const isExpired = sessions.some((s) => {
+            if (s.status === 'expired') return true
+            if (s.expires_at && new Date(s.expires_at) < now && s.status !== 'completed') {
+                return true
+            }
+            return false
+        })
+
+        if (isExpired) {
+            return 'expired'
+        }
+
+        const inProgress = sessions.filter((s) => s.status === 'in_progress').length
         if (inProgress > 0 || completed > 0) {
             return 'in_progress'
         }
@@ -533,6 +571,9 @@ Tim Rekrutmen & HR`
     // =====================================================
     // FILTER TABS
     // =====================================================
+    const expiredCount = candidates.filter(
+        (c) => getCandidateOverallStatus(c.candidate_sessions) === 'expired'
+    ).length
 
     const filterTabs = [
         {
@@ -555,6 +596,11 @@ Tim Rekrutmen & HR`
             value: 'completed',
             count: completedCount,
         },
+        {
+            label: 'Kadaluarsa',
+            value: 'expired',
+            count: expiredCount,
+        },
     ] as const
 
     // =====================================================
@@ -567,15 +613,19 @@ Tim Rekrutmen & HR`
         const matchesSearch =
             cand.full_name.toLowerCase().includes(search) ||
             cand.email.toLowerCase().includes(search) ||
-            cand.target_position.toLowerCase().includes(search)
+            (cand.target_position || '').toLowerCase().includes(search)
+
+        // filter posisi
+        const matchesPosition = positionFilter === 'all' || (cand.target_position || '').trim().toLowerCase() === positionFilter.trim().toLowerCase()
 
         const overallStatus = getCandidateOverallStatus(cand.candidate_sessions)
+        const matchesStatus = statusFilter === 'all' || overallStatus === statusFilter
 
-        if (statusFilter === 'all') {
-            return matchesSearch
-        }
+        // if (statusFilter === 'all') {
+        //     return matchesSearch
+        // }
 
-        return matchesSearch && overallStatus === statusFilter
+        return matchesSearch && matchesPosition && matchesStatus
     })
 
     // =====================================================
@@ -611,6 +661,88 @@ Tim Rekrutmen & HR`
         ? getPresetForPosition(currentSelectedPos, allPositionPresets || undefined)
         : null
 
+    const isAllSelected = filteredCandidates.length > 0 && filteredCandidates.every((c) => selectedIds.includes(c.id))
+
+    const handleToggleSelectAll = () => {
+        if (isAllSelected) {
+            setSelectedIds([])
+        } else {
+            setSelectedIds(filteredCandidates.map((c) => c.id))
+        }
+    }
+
+    const handleToggleSelect = (id: string) => {
+        setSelectedIds((prev) => prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id])
+    }
+
+    // bulk hapus kandidat
+    const handleBulkDelete = async () => {
+        if (selectedIds.length === 0) return
+        if (
+            !confirm(
+                `Apakah Anda yakin ingin menghapus ${selectedIds.length} data kandidat terpilih? Seluruh hasil ujian juga akan terhapus.`
+            )
+        )
+
+            return
+
+        setBulkLoading(true)
+        try {
+            const res = await fetch('/api/candidates/bulk', {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ids: selectedIds }),
+            })
+            const json = await res.json()
+            if (json.success) {
+                alert(json.message)
+                setSelectedIds([])
+                fetchCandidates()
+            } else {
+                alert(json.error || 'Gagal menghapus kandidat.')
+            }
+        } catch (e) {
+            console.error(e)
+            alert('Terjadi kesalahan jaringan saat menghapus kandidat.')
+        } finally {
+            setBulkLoading(false)
+        }
+    }
+
+    // aksi masal: perpanjang token
+    const handleBulkExtendToken = async () => {
+        if (selectedIds.length === 0) return
+        if (
+            !confirm(
+                `Perpanjang masa aktif token (+3 hari) untuk ${selectedIds.length} kandidat terpilih?`
+            )
+        )
+
+            return
+
+        setBulkLoading(true)
+        try {
+            const res = await fetch('/api/candidates/bulk', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ids: selectedIds, extend_days: 3 }),
+            })
+            const json = await res.json()
+            if (json.success) {
+                alert(json.message)
+                setSelectedIds([])
+                fetchCandidates()
+            } else {
+                alert(json.error || 'Gagal memperpanjang token.')
+            }
+        } catch (e) {
+            console.error(e)
+            alert('Terjadi kesalahan jaringan saat memperpanjang token.')
+        } finally {
+            setBulkLoading(false)
+        }
+    }
+
     // =====================================================
     // RENDER
     // =====================================================
@@ -644,6 +776,9 @@ Tim Rekrutmen & HR`
                         <Download className="w-4 h-4 text-emerald-600" />
                         <span>Export Excel</span>
                     </Button>
+
+                    {/* Tombol Pengaturan Template Undangan */}
+                    <ModalInvitationTemplate />
 
                     {/* Tombol Import CSV/Excel Massal */}
                     <ModalImportCandidates onSuccess={fetchCandidates} />
@@ -687,7 +822,7 @@ Tim Rekrutmen & HR`
 
                                         <div>
                                             <p className="font-semibold text-sm text-emerald-800">
-                                                Kandidat berhasil didaftarkan!
+                                                Kandidat berha sil didaftarkan!
                                             </p>
 
                                             <p className="text-xs text-emerald-700 mt-1">
@@ -867,7 +1002,7 @@ Tim Rekrutmen & HR`
                                             )}
 
                                             {/* Opsi Baru */}
-                                            <optgroup label="➕ Opsi Baru">
+                                            <optgroup label="+ Opsi Baru">
                                                 <option value="__custom__">+ Tambah Posisi Baru / Ketik Manual...</option>
                                             </optgroup>
                                         </select>
@@ -1136,27 +1271,46 @@ Tim Rekrutmen & HR`
                         </p>
                     </div>
 
-                    {/* SEARCH */}
-                    <div className="relative w-full lg:w-80">
-                        <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-
-                        <Input
-                            placeholder="Cari nama, email, atau posisi..."
-                            value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
-                            className="pl-10 pr-10 h-11 rounded-xl text-sm bg-slate-50 border-slate-200 focus:bg-white"
-                        />
-
-                        {searchQuery && (
-                            <button
-                                type="button"
-                                onClick={() => setSearchQuery('')}
-                                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                    {/* SEARCH dan filter posisi*/}
+                    <div className="flex items-center gap-3 w-full lg:w-auto flex-wrap sm:flex-nowrap">
+                        {/* dropdown filter posisi */}
+                        <div className="relative min-w-[190px] w-full sm:w-auto">
+                            <select value={positionFilter} onChange={(e) => setPositionFilter(e.target.value)}
+                                className="w-full h-11 px-3.5 pr-8 rounded-xl text-xs font-semibold bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 cursor-pointer transition-all"
                             >
-                                <X className="w-4 h-4" />
-                            </button>
-                        )}
+                                <option value="all">Semua Posisi ({candidates.length})</option>
+                                {existingCandidatePositions.map((pos) => {
+                                    const count = candidates.filter((c) => c.target_position === pos).length
+                                    return (
+                                        <option key={pos} value={pos}>{pos} ({count})</option>
+                                    )
+                                })}
+                            </select>
+                        </div>
+
+                        {/* Kotak pencairan */}
+                        <div className="relative w-full lg:w-80">
+                            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+
+                            <Input
+                                placeholder="Cari nama, email, atau posisi..."
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                                className="pl-10 pr-10 h-11 rounded-xl text-sm bg-slate-50 border-slate-200 focus:bg-white"
+                            />
+
+                            {searchQuery && (
+                                <button
+                                    type="button"
+                                    onClick={() => setSearchQuery('')}
+                                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                                >
+                                    <X className="w-4 h-4" />
+                                </button>
+                            )}
+                        </div>
                     </div>
+
                 </div>
 
                 {/* ========================================= */}
@@ -1232,9 +1386,63 @@ Tim Rekrutmen & HR`
                     </div>
                 ) : (
                     <div className="overflow-x-auto">
+                        {/* bilah aksi masal (muncul jika ada yang dicentang) */}
+                        {selectedIds.length > 0 && (
+                            <div className="mx-6 mt-4 p-4 rounded-2xl bg-indigo-950 text-white flex flex-wrap items-center justify-between gap-3 shadow-lg shadow-indigo-950/20 border border-indigo-900 animate-in fade-in duration-200">
+                                <div className="flex items-center gap-3">
+                                    <span className="bg-indigo-600 text-white text-xs px-3 py-1 rounded-lg font-bold">
+                                        {selectedIds.length} Kandidat Terpilih
+                                    </span>
+                                    <span className="text-xs text-indigo-200 hidden sm:inline">
+                                        Aksi cepat serentak untuk kandidat yang Anda centang
+                                    </span>
+                                </div>
+
+                                <div className="flex items-center gap-2">
+                                    <Button type="button"
+                                        size="sm"
+                                        onClick={handleBulkExtendToken}
+                                        disabled={bulkLoading}
+                                        className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs rounded-xl h-9 px-3.5 flex items-center gap-1.5 shadow-sm transition-all"
+                                    >
+                                        <Clock className="w-3.5 h-3.5" />
+                                        <span>Perpanjang Token (+3 Hari)</span>
+                                    </Button>
+
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        onClick={handleBulkDelete}
+                                        disabled={bulkLoading}
+                                        className="bg-rose-600 hover:bg-rose-500 text-whiete text-xs rounded-xl h-9 px-3.5 flex items-center gap-1.5 shadow-sm transition-all"
+                                    >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                        <span>Hapus Terpilih</span>
+                                    </Button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => setSelectedIds([])}
+                                        className="p-1.5 text-indigo-300 hover:text-white rounded-lg hover:bg-indigo-900 transition-colors ml-1"
+                                        title="Batalkan Pilihan"
+                                    >
+                                        <X className="w-4 h-4" />
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
                         <table className="w-full text-left border-collapse min-w-[1050px]">
                             <thead>
                                 <tr className="bg-indigo-50/80 border-y border-indigo-100">
+                                    <th className="pl-6 pr-2 py-5 w-10 text-center">
+                                        <input
+                                            type="checkbox"
+                                            checked={isAllSelected}
+                                            onChange={handleToggleSelectAll}
+                                            className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                                        />
+                                    </th>
                                     <th className="px-6 py-5 text-left text-[11px] font-bold text-indigo-900 uppercase tracking-wider">
                                         Kandidat
                                     </th>
@@ -1274,6 +1482,14 @@ Tim Rekrutmen & HR`
                                             key={cand.id}
                                             className="border-b border-slate-200 hover:bg-indigo-50/40 transition-colors group"
                                         >
+                                            <td className="pl-6 pr-2 py-5 text-center">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={selectedIds.includes(cand.id)}
+                                                    onChange={() => handleToggleSelect(cand.id)}
+                                                    className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                                                />
+                                            </td>
                                             {/* KANDIDAT */}
                                             <td className="py-5 px-6">
                                                 <div className="flex items-center gap-3">
@@ -1332,7 +1548,9 @@ Tim Rekrutmen & HR`
                                                                     ? 'bg-emerald-500'
                                                                     : overallStatus === 'in_progress'
                                                                         ? 'bg-indigo-500'
-                                                                        : 'bg-slate-300'
+                                                                        : overallStatus === 'expired'
+                                                                            ? 'bg-rose-400'
+                                                                            : 'bg-slate-300'
                                                                 }
                               `}
                                                             style={{ width: `${progress}%` }}
@@ -1349,6 +1567,12 @@ Tim Rekrutmen & HR`
                                                         {overallStatus === 'in_progress' && (
                                                             <span className="text-[10px] font-semibold text-indigo-600">
                                                                 Sedang Berlangsung
+                                                            </span>
+                                                        )}
+
+                                                        {overallStatus === 'expired' && (
+                                                            <span className="text-[10px] font-semibold text-rose-500 flex items-center gap-1">
+                                                                <Clock className="w-3 h-3" /> Waktu Habis / Kadaluarsa
                                                             </span>
                                                         )}
 
@@ -1481,6 +1705,16 @@ Tim Rekrutmen & HR`
                                                     >
                                                         <ExternalLink className="w-4 h-4" />
                                                     </a>
+
+                                                    {/* tempelkan tombol reset di sini */}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleResetExam(cand.id, cand.full_name)}
+                                                        title="Reset Ujian (Beri Kesempatan Ulang)"
+                                                        className="w-9 h-9 rounded-xl border border-slate-200 bg-white text-slate-400 flex items-center justify-center hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 transition-all duration-200"
+                                                    >
+                                                        <RotateCcw className="w-4 h-4 text-amber-600" />
+                                                    </button>
 
                                                     {/* Hapus Kandidat */}
                                                     <button
