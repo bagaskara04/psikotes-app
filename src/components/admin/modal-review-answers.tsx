@@ -1,519 +1,698 @@
-'use client'
+"use client";
 
-import React, { useState } from 'react'
+import React, { useState } from "react";
 import {
-    FileSearch,
-    CheckCircle2,
-    XCircle,
-    AlertCircle,
-    HelpCircle,
-    User,
-    Briefcase,
-    Mail,
-    Clock,
-    ShieldAlert,
-    ShieldCheck,
-    Layers,
-    Loader2,
-    Printer,
-    ExternalLink,
-    Filter,
-} from 'lucide-react'
+  FileSearch,
+  CheckCircle2,
+  XCircle,
+  AlertCircle,
+  HelpCircle,
+  Briefcase,
+  Mail,
+  ShieldAlert,
+  ShieldCheck,
+  Layers,
+  Loader2,
+  Printer,
+  Filter,
+} from "lucide-react";
 import {
-    Dialog,
-    DialogContent,
-    DialogHeader,
-    DialogTitle,
-    DialogTrigger,
-} from '@/components/ui/dialog'
-import { Button } from '@/components/ui/button'
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 
 interface ModalReviewAnswersProps {
-    candidate: {
-        id: string
-        full_name: string
-        target_position?: string
-        email?: string
-    }
-    triggerButton?: React.ReactNode
+  candidate: {
+    id: string;
+    full_name: string;
+    target_position?: string;
+    email?: string;
+  };
+  triggerButton?: React.ReactNode;
 }
 
 export function ModalReviewAnswers({
-    candidate,
-    triggerButton,
+  candidate,
+  triggerButton,
 }: ModalReviewAnswersProps) {
-    const [open, setOpen] = useState(false)
-    const [loading, setLoading] = useState(false)
-    const [data, setData] = useState<any>(null)
-    const [activePkgIdx, setActivePkgIdx] = useState(0)
-    const [filterStatus, setFilterStatus] = useState<'all' | 'correct' | 'incorrect' | 'unanswered'>('all')
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [data, setData] = useState<any>(null);
+  const [activePkgIdx, setActivePkgIdx] = useState(0);
+  const [filterStatus, setFilterStatus] = useState<
+    "all" | "correct" | "incorrect" | "unanswered"
+  >("all");
 
-    const fetchAnswers = async () => {
-        setLoading(true)
-        try {
-            const res = await fetch(`/api/candidates/${candidate.id}/answers`)
-            const json = await res.json()
-            if (json.success) {
-                setData(json.data)
-                setActivePkgIdx(0)
-                setFilterStatus('all')
-            } else {
-                alert(json.error || 'Gagal memuat lembar jawaban kandidat.')
-            }
-        } catch (err) {
-            console.error('Error fetching candidate answers:', err)
-            alert('Terjadi kesalahan jaringan saat memuat jawaban.')
-        } finally {
-            setLoading(false)
-        }
+  const fetchAnswers = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/candidates/${candidate.id}/answers`);
+      const json = await res.json();
+      if (json.success) {
+        setData(json.data);
+        setActivePkgIdx(0);
+        setFilterStatus("all");
+      } else {
+        alert(json.error || "Gagal memuat lembar jawaban kandidat.");
+      }
+    } catch (err) {
+      console.error("Error fetching candidate answers:", err);
+      alert("Terjadi kesalahan jaringan saat memuat jawaban.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleOpenChange = (isOpen: boolean) => {
+    setOpen(isOpen);
+    if (isOpen) {
+      fetchAnswers();
+    }
+  };
+
+  const currentPkg = data?.packages?.[activePkgIdx];
+  const questions: any[] = currentPkg?.questions || [];
+
+  const filteredQuestions = questions.filter((q) => {
+    if (filterStatus === "all") return true;
+    return q.status === filterStatus;
+  });
+
+  const isPersonality = currentPkg?.category === "Kepribadian";
+
+  // =====================================================
+  // CETAK LEMBAR JAWABAN (jendela baru, layout khusus PDF)
+  // =====================================================
+  const handlePrintAnswers = () => {
+    const packages: any[] = data?.packages || [];
+    if (packages.length === 0) {
+      alert("Belum ada data jawaban untuk dicetak.");
+      return;
     }
 
-    const handleOpenChange = (isOpen: boolean) => {
-        setOpen(isOpen)
-        if (isOpen) {
-            fetchAnswers()
-        }
+    const printWindow = window.open("", "_blank", "width=950,height=900");
+    if (!printWindow) {
+      alert("Pop-up diblokir browser. Izinkan pop-up lalu coba lagi.");
+      return;
     }
 
-    const currentPkg = data?.packages?.[activePkgIdx]
-    const questions: any[] = currentPkg?.questions || []
+    const esc = (v: unknown) =>
+      String(v ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
 
-    const filteredQuestions = questions.filter((q) => {
-        if (filterStatus === 'all') return true
-        return q.status === filterStatus
-    })
+    const printDate = new Date().toLocaleDateString("id-ID", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
 
-    const isPersonality = currentPkg?.category === 'Kepribadian'
+    const packagesHtml = packages
+      .map((pkg) => {
+        const personality = pkg.category === "Kepribadian";
 
-    return (
-        <Dialog open={open} onOpenChange={handleOpenChange}>
-            <DialogTrigger asChild>
-                {triggerButton ? (
-                    triggerButton
+        const questionsHtml = (pkg.questions || [])
+          .map((q: any) => {
+            const optionsHtml = (q.options || [])
+              .map((opt: any) => {
+                const selected = opt.is_candidate_selected;
+                const correct = opt.is_correct_option;
+                let cls = "opt";
+                let note = "";
+
+                if (personality) {
+                  if (selected) {
+                    cls += " sel-disc";
+                    note = "Dipilih Kandidat";
+                  }
+                } else if (selected && correct) {
+                  cls += " sel-ok";
+                  note = "Pilihan Kandidat (Benar)";
+                } else if (selected) {
+                  cls += " sel-bad";
+                  note = "Pilihan Kandidat (Salah)";
+                } else if (correct) {
+                  cls += " key";
+                  note = "Kunci Jawaban";
+                }
+
+                return `
+                  <div class="${cls}">
+                    <span class="lbl">${esc(opt.option_label)}</span>
+                    <span class="txt">${esc(opt.option_text)}</span>
+                    ${opt.disc_category ? `<span class="tag">Tipe ${esc(opt.disc_category)}</span>` : ""}
+                    ${note ? `<span class="note">${note}</span>` : ""}
+                  </div>`;
+              })
+              .join("");
+
+            const statusText = personality
+              ? "Karakter Kerja"
+              : q.status === "correct"
+                ? "Benar (+1 Poin)"
+                : q.status === "incorrect"
+                  ? "Salah (0 Poin)"
+                  : "Tidak Dijawab";
+
+            return `
+              <div class="q">
+                <div class="q-head">
+                  <strong>Soal #${esc(q.order)}</strong>
+                  <span class="status">${statusText}</span>
+                </div>
+                <div class="q-text">${esc(q.text)}</div>
+                ${q.image_url ? `<img src="${esc(q.image_url)}" alt="Gambar soal" />` : ""}
+                ${optionsHtml}
+              </div>`;
+          })
+          .join("");
+
+        const statsHtml = personality
+          ? "Modul kepribadian (DISC), non-kognitif"
+          : `Total: ${pkg.stats?.total_questions ?? "-"} | Benar: ${pkg.stats?.correct_count ?? 0} | Salah: ${pkg.stats?.incorrect_count ?? 0} | Kosong: ${pkg.stats?.unanswered_count ?? 0} | Akurasi: ${pkg.stats?.accuracy_percentage ?? 0}%`;
+
+        return `
+          <section class="pkg">
+            <h2>${esc(pkg.title)}</h2>
+            <div class="pkg-meta">Kategori: ${esc(pkg.category || "-")} &nbsp;|&nbsp; ${statsHtml}
+              &nbsp;|&nbsp; Integritas: ${pkg.tab_switch_count > 0 ? `${pkg.tab_switch_count}x Pindah Tab` : "Aman (0x)"}</div>
+            ${questionsHtml}
+          </section>`;
+      })
+      .join("");
+
+    const html = `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>Lembar Jawaban - ${esc(candidate.full_name)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 12mm; }
+    * { box-sizing: border-box; }
+    body { font-family: 'Segoe UI', Roboto, sans-serif; color: #0f172a; font-size: 11px; line-height: 1.5; margin: 0; }
+    h1 { text-align: center; font-size: 18px; margin: 0 0 2px; }
+    .sub { text-align: center; font-size: 10px; color: #64748b; margin-bottom: 12px; }
+    .info { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 18px; font-size: 11px; border-top: 1px solid #cbd5e1; border-bottom: 1px solid #cbd5e1; padding: 8px 0; margin-bottom: 14px; }
+    .pkg { margin-bottom: 18px; }
+    .pkg h2 { font-size: 14px; margin: 0 0 2px; color: #3730a3; }
+    .pkg-meta { font-size: 10px; color: #475569; margin-bottom: 8px; }
+    .q { border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; margin-bottom: 8px; }
+    .q-head { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 10.5px; }
+    .status { font-weight: 700; color: #475569; }
+    .q-text { font-weight: 600; margin-bottom: 6px; }
+    .q img { max-height: 120px; max-width: 100%; object-fit: contain; margin-bottom: 6px; }
+    .opt { display: flex; align-items: center; gap: 8px; border: 1px solid #e2e8f0; border-radius: 6px; padding: 5px 8px; margin-top: 4px; background: #f8fafc; }
+    .lbl { width: 20px; height: 20px; border-radius: 5px; background: #e2e8f0; font-weight: 800; font-size: 10px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .txt { flex: 1; }
+    .tag { font-family: monospace; font-size: 9px; background: #e2e8f0; padding: 1px 5px; border-radius: 4px; }
+    .note { font-size: 9px; font-weight: 800; text-transform: uppercase; padding: 1px 6px; border-radius: 4px; }
+    .sel-ok { background: #ecfdf5; border-color: #10b981; }
+    .sel-ok .lbl, .sel-ok .note { background: #10b981; color: #fff; }
+    .sel-bad { background: #fff1f2; border-color: #f43f5e; }
+    .sel-bad .lbl, .sel-bad .note { background: #f43f5e; color: #fff; }
+    .key { background: #f0fdf4; border: 1px dashed #6ee7b7; }
+    .key .note { background: #d1fae5; color: #047857; }
+    .sel-disc { background: #eef2ff; border-color: #6366f1; }
+    .sel-disc .lbl, .sel-disc .note { background: #4f46e5; color: #fff; }
+    .footer { margin-top: 16px; text-align: center; font-size: 9px; color: #94a3b8; border-top: 1px dashed #cbd5e1; padding-top: 6px; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  </style>
+</head>
+<body>
+  <h1>LEMBAR JAWABAN ASESMEN</h1>
+  <div class="sub">Hasil review jawaban kandidat | Dicetak: ${printDate} WIB</div>
+  <div class="info">
+    <div><strong>Nama:</strong> ${esc(candidate.full_name)}</div>
+    <div><strong>Posisi:</strong> ${esc(candidate.target_position || "-")}</div>
+    <div><strong>Email:</strong> ${esc(candidate.email || "-")}</div>
+  </div>
+  ${packagesHtml}
+  <div class="footer">Dokumen ini digenerate otomatis oleh PsychoTest HR Enterprise System.</div>
+  <script>
+    window.onload = function () {
+      setTimeout(function () { window.print(); }, 500);
+    };
+  </script>
+</body>
+</html>`;
+
+    printWindow.document.open();
+    printWindow.document.write(html);
+    printWindow.document.close();
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogTrigger asChild>
+        {triggerButton ? (
+          triggerButton
+        ) : (
+          <button
+            type="button"
+            title="Review Lembar Jawaban"
+            className="w-9 h-9 rounded-xl border border-slate-200 bg-white text-indigo-600 flex items-center justify-center hover:bg-indigo-50 hover:border-indigo-200 transition-all duration-200"
+          >
+            <FileSearch className="w-4 h-4" />
+          </button>
+        )}
+      </DialogTrigger>
+
+      <DialogContent className="sm:max-w-4xl bg-white rounded-3xl h-[92vh] max-h-[92vh] flex flex-col overflow-hidden p-0">
+        {/* Header Dialog */}
+        <DialogHeader className="shrink-0 border-b border-slate-100 px-6 sm:px-8 pt-6 sm:pt-8 pb-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="p-2 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-100">
+                  <FileSearch className="w-5 h-5" />
+                </span>
+                <div>
+                  <DialogTitle className="text-xl font-bold text-slate-900 leading-tight">
+                    Lembar Jawaban Asesmen
+                  </DialogTitle>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Audit butir soal, opsi yang dipilih kandidat, dan verifikasi
+                    kunci jawaban
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Tombol Cetak */}
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handlePrintAnswers}
+                className="rounded-xl text-xs font-semibold text-slate-700 border-slate-200 flex items-center gap-1.5 hover:bg-slate-50"
+              >
+                <Printer className="w-3.5 h-3.5 text-slate-500" />
+                <span>Cetak Lembar</span>
+              </Button>
+            </div>
+          </div>
+
+          {/* Info Profil Kandidat Singkat */}
+          <div className="mt-4 p-4 rounded-2xl bg-slate-50/80 border border-slate-200/70 flex flex-wrap items-center justify-between gap-4 text-xs">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white font-bold flex items-center justify-center text-sm shadow-xs">
+                {candidate.full_name?.substring(0, 2).toUpperCase() || "KD"}
+              </div>
+              <div>
+                <h3 className="font-bold text-slate-900 text-sm">
+                  {candidate.full_name}
+                </h3>
+                <div className="text-slate-500 flex items-center gap-2 text-[11px] mt-0.5">
+                  {candidate.target_position && (
+                    <span className="flex items-center gap-1 font-medium text-slate-700">
+                      <Briefcase className="w-3 h-3 text-slate-400" />
+                      {candidate.target_position}
+                    </span>
+                  )}
+                  {candidate.email && (
+                    <span className="flex items-center gap-1">
+                      • <Mail className="w-3 h-3 text-slate-400" />
+                      {candidate.email}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Status Anti-cheat */}
+            {currentPkg && (
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-slate-500">
+                  Integritas Ujian:
+                </span>
+                {currentPkg.tab_switch_count > 0 ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                    <ShieldAlert className="w-3.5 h-3.5 text-rose-600" />
+                    {currentPkg.tab_switch_count}x Pindah Tab
+                  </span>
                 ) : (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                    Aman (0x Pindah Tab)
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        </DialogHeader>
+
+        {/* Body Dialog - Area Scroll */}
+        <div className="psychogram-scroll flex-1 min-h-0 overscroll-contain px-6 sm:px-8 pb-6 sm:pb-8">
+          {loading ? (
+            <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-400">
+              <Loader2 className="w-8 h-8 animate-spin text-indigo-600" />
+              <p className="text-xs font-medium">
+                Memuat butir soal dan jawaban kandidat...
+              </p>
+            </div>
+          ) : !data?.packages || data.packages.length === 0 ? (
+            <div className="py-16 text-center text-slate-400">
+              <AlertCircle className="w-10 h-10 mx-auto text-slate-300 mb-2" />
+              <p className="text-sm font-semibold text-slate-700">
+                Belum Ada Sesi Ujian
+              </p>
+              <p className="text-xs text-slate-400 mt-1">
+                Kandidat ini belum memulai atau menyelesaikan modul psikotes.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-6 pt-4">
+              {/* Tab Pemilihan Paket Ujian */}
+              <div className="flex items-center gap-2 overflow-x-auto pb-1 border-b border-slate-100">
+                {data.packages.map((pkg: any, idx: number) => {
+                  const isActive = idx === activePkgIdx;
+                  return (
                     <button
-                        type="button"
-                        title="Review Lembar Jawaban Detail"
-                        className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-indigo-50 hover:text-indigo-600 hover:border-indigo-200 transition-colors flex items-center gap-1.5 text-xs font-semibold px-2.5"
+                      key={pkg.session_id}
+                      onClick={() => {
+                        setActivePkgIdx(idx);
+                        setFilterStatus("all");
+                      }}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 ${
+                        isActive
+                          ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/20"
+                          : "bg-slate-100 text-slate-600 hover:bg-slate-200/70"
+                      }`}
                     >
-                        <FileSearch className="w-3.5 h-3.5 text-indigo-600" />
-                        <span>Jawaban</span>
+                      <Layers className="w-3.5 h-3.5" />
+                      <span>{pkg.title}</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-black ${
+                          isActive
+                            ? "bg-white/20 text-white"
+                            : "bg-slate-200 text-slate-700"
+                        }`}
+                      >
+                        {pkg.category === "Kepribadian"
+                          ? "DISC"
+                          : `${pkg.stats?.accuracy_percentage}%`}
+                      </span>
                     </button>
-                )}
-            </DialogTrigger>
+                  );
+                })}
+              </div>
 
-            <DialogContent className="sm:max-w-4xl bg-white rounded-3xl max-h-[92vh] overflow-y-auto p-6 sm:p-8 print:p-0 print:border-none print:shadow-none">
-                {/* Header Dialog */}
-                <DialogHeader className="border-b border-slate-100 pb-5">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                        <div>
-                            <div className="flex items-center gap-2">
-                                <span className="p-2 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-100">
-                                    <FileSearch className="w-5 h-5" />
-                                </span>
-                                <div>
-                                    <DialogTitle className="text-xl font-bold text-slate-900 leading-tight">
-                                        Lembar Jawaban Asesmen
-                                    </DialogTitle>
-                                    <p className="text-xs text-slate-500 mt-0.5">
-                                        Audit butir soal, opsi yang dipilih kandidat, dan verifikasi kunci jawaban
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
+              {/* Ringkasan Skor & Statistik Modul Terpilih */}
+              {currentPkg && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      Total Soal
+                    </p>
+                    <p className="text-xl font-extrabold text-slate-900 mt-1">
+                      {currentPkg.stats?.total_questions}
+                    </p>
+                    <p className="text-[10px] text-slate-500 mt-0.5">
+                      Dijawab: {currentPkg.stats?.answered_count} soal
+                    </p>
+                  </div>
 
-                        {/* Tombol Cetak */}
-                        <div className="flex items-center gap-2">
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => window.print()}
-                                className="rounded-xl text-xs font-semibold text-slate-700 border-slate-200 flex items-center gap-1.5 hover:bg-slate-50"
-                            >
-                                <Printer className="w-3.5 h-3.5 text-slate-500" />
-                                <span>Cetak Lembar</span>
-                            </Button>
-                        </div>
+                  {!isPersonality ? (
+                    <>
+                      <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200/80">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+                          Benar
+                        </p>
+                        <p className="text-xl font-extrabold text-emerald-700 mt-1 flex items-center gap-1.5">
+                          <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                          {currentPkg.stats?.correct_count}
+                        </p>
+                        <p className="text-[10px] text-emerald-600 mt-0.5">
+                          Poin Akurasi: {currentPkg.stats?.accuracy_percentage}%
+                        </p>
+                      </div>
+
+                      <div className="p-3.5 rounded-2xl bg-rose-50/70 border border-rose-200/80">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-rose-700">
+                          Salah
+                        </p>
+                        <p className="text-xl font-extrabold text-rose-700 mt-1 flex items-center gap-1.5">
+                          <XCircle className="w-5 h-5 text-rose-600" />
+                          {currentPkg.stats?.incorrect_count}
+                        </p>
+                        <p className="text-[10px] text-rose-600 mt-0.5">
+                          Jawaban keliru
+                        </p>
+                      </div>
+
+                      <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200/80">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-amber-700">
+                          Kosong
+                        </p>
+                        <p className="text-xl font-extrabold text-amber-700 mt-1 flex items-center gap-1.5">
+                          <HelpCircle className="w-5 h-5 text-amber-600" />
+                          {currentPkg.stats?.unanswered_count}
+                        </p>
+                        <p className="text-[10px] text-amber-600 mt-0.5">
+                          Tidak dijawab
+                        </p>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="col-span-3 p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200/80 flex items-center justify-between">
+                      <div>
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-700">
+                          Tipe Modul Kepribadian (DISC)
+                        </p>
+                        <p className="text-xs text-indigo-900 mt-1">
+                          Modul ini mengidentifikasi profil perilaku Dominance
+                          (D), Influence (I), Steadiness (S), & Compliance (C).
+                        </p>
+                      </div>
+                      <span className="px-3 py-1.5 rounded-xl font-bold bg-indigo-600 text-white text-xs shrink-0">
+                        Non-Kognitif
+                      </span>
                     </div>
+                  )}
+                </div>
+              )}
 
-                    {/* Info Profil Kandidat Singkat */}
-                    <div className="mt-4 p-4 rounded-2xl bg-slate-50/80 border border-slate-200/70 flex flex-wrap items-center justify-between gap-4 text-xs">
-                        <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white font-bold flex items-center justify-center text-sm shadow-xs">
-                                {candidate.full_name?.substring(0, 2).toUpperCase() || 'KD'}
-                            </div>
-                            <div>
-                                <h3 className="font-bold text-slate-900 text-sm">
-                                    {candidate.full_name}
-                                </h3>
-                                <div className="text-slate-500 flex items-center gap-2 text-[11px] mt-0.5">
-                                    {candidate.target_position && (
-                                        <span className="flex items-center gap-1 font-medium text-slate-700">
-                                            <Briefcase className="w-3 h-3 text-slate-400" />
-                                            {candidate.target_position}
-                                        </span>
-                                    )}
-                                    {candidate.email && (
-                                        <span className="flex items-center gap-1">
-                                            • <Mail className="w-3 h-3 text-slate-400" />
-                                            {candidate.email}
-                                        </span>
-                                    )}
-                                </div>
-                            </div>
-                        </div>
+              {/* Filter Bar (Khusus Kognitif) */}
+              {!isPersonality && (
+                <div className="flex items-center justify-between gap-2 pt-2">
+                  <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                    <Filter className="w-3.5 h-3.5 text-slate-400" />
+                    Filter Jawaban:
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => setFilterStatus("all")}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                        filterStatus === "all"
+                          ? "bg-slate-900 text-white"
+                          : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                      }`}
+                    >
+                      Semua ({questions.length})
+                    </button>
+                    <button
+                      onClick={() => setFilterStatus("correct")}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                        filterStatus === "correct"
+                          ? "bg-emerald-600 text-white"
+                          : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                      }`}
+                    >
+                      Benar ({currentPkg?.stats?.correct_count})
+                    </button>
+                    <button
+                      onClick={() => setFilterStatus("incorrect")}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                        filterStatus === "incorrect"
+                          ? "bg-rose-600 text-white"
+                          : "bg-rose-50 text-rose-700 hover:bg-rose-100"
+                      }`}
+                    >
+                      Salah ({currentPkg?.stats?.incorrect_count})
+                    </button>
+                    <button
+                      onClick={() => setFilterStatus("unanswered")}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                        filterStatus === "unanswered"
+                          ? "bg-amber-600 text-white"
+                          : "bg-amber-50 text-amber-700 hover:bg-amber-100"
+                      }`}
+                    >
+                      Kosong ({currentPkg?.stats?.unanswered_count})
+                    </button>
+                  </div>
+                </div>
+              )}
 
-                        {/* Status Anti-cheat */}
-                        {currentPkg && (
-                            <div className="flex items-center gap-2">
-                                <span className="text-[11px] text-slate-500">Integritas Ujian:</span>
-                                {currentPkg.tab_switch_count > 0 ? (
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                                        <ShieldAlert className="w-3.5 h-3.5 text-rose-600" />
-                                        {currentPkg.tab_switch_count}x Pindah Tab
-                                    </span>
-                                ) : (
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                                        Aman (0x Pindah Tab)
-                                    </span>
-                                )}
-                            </div>
-                        )}
-                    </div>
-                </DialogHeader>
-
-                {/* Body Dialog */}
-                {loading ? (
-                    <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-400">
-                        <Loader2 className="w-8 h-8 animate-spin text-indigo-600" />
-                        <p className="text-xs font-medium">Memuat butir soal dan jawaban kandidat...</p>
-                    </div>
-                ) : !data?.packages || data.packages.length === 0 ? (
-                    <div className="py-16 text-center text-slate-400">
-                        <AlertCircle className="w-10 h-10 mx-auto text-slate-300 mb-2" />
-                        <p className="text-sm font-semibold text-slate-700">Belum Ada Sesi Ujian</p>
-                        <p className="text-xs text-slate-400 mt-1">Kandidat ini belum memulai atau menyelesaikan modul psikotes.</p>
-                    </div>
+              {/* Daftar Butir Soal dan Jawaban */}
+              <div className="space-y-4 pt-1">
+                {filteredQuestions.length === 0 ? (
+                  <div className="py-12 text-center text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+                    <p className="text-xs font-medium">
+                      Tidak ada soal dengan filter status ini.
+                    </p>
+                  </div>
                 ) : (
-                    <div className="space-y-6 pt-2">
-                        {/* Tab Pemilihan Paket Ujian */}
-                        <div className="flex items-center gap-2 overflow-x-auto pb-1 border-b border-slate-100">
-                            {data.packages.map((pkg: any, idx: number) => {
-                                const isActive = idx === activePkgIdx
-                                return (
-                                    <button
-                                        key={pkg.session_id}
-                                        onClick={() => {
-                                            setActivePkgIdx(idx)
-                                            setFilterStatus('all')
-                                        }}
-                                        className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 ${
-                                            isActive
-                                                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
-                                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
-                                        }`}
-                                    >
-                                        <Layers className="w-3.5 h-3.5" />
-                                        <span>{pkg.title}</span>
-                                        <span
-                                            className={`px-1.5 py-0.2 rounded-md text-[10px] font-black ${
-                                                isActive
-                                                    ? 'bg-white/20 text-white'
-                                                    : 'bg-slate-200 text-slate-700'
-                                            }`}
-                                        >
-                                            {pkg.category === 'Kepribadian'
-                                                ? 'DISC'
-                                                : `${pkg.stats?.accuracy_percentage}%`}
-                                        </span>
-                                    </button>
-                                )
-                            })}
-                        </div>
+                  filteredQuestions.map((q: any) => {
+                    return (
+                      <div
+                        key={q.id}
+                        className={`p-5 rounded-2xl border transition-all ${
+                          q.status === "correct"
+                            ? "bg-white border-slate-200 shadow-2xs"
+                            : q.status === "incorrect"
+                              ? "bg-rose-50/30 border-rose-200 shadow-2xs"
+                              : "bg-slate-50/60 border-slate-200"
+                        }`}
+                      >
+                        {/* Nomor Soal & Status Badge */}
+                        <div className="flex items-start justify-between gap-3 mb-2.5">
+                          <span className="text-xs font-bold text-slate-900 bg-slate-100 px-2.5 py-1 rounded-lg">
+                            Soal #{q.order}
+                          </span>
 
-                        {/* Ringkasan Skor & Statistik Modul Terpilih */}
-                        {currentPkg && (
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
-                                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Soal</p>
-                                    <p className="text-xl font-extrabold text-slate-900 mt-1">
-                                        {currentPkg.stats?.total_questions}
-                                    </p>
-                                    <p className="text-[10px] text-slate-500 mt-0.5">
-                                        Dijawab: {currentPkg.stats?.answered_count} soal
-                                    </p>
-                                </div>
-
-                                {!isPersonality ? (
-                                    <>
-                                        <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200/80">
-                                            <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
-                                                Benar
-                                            </p>
-                                            <p className="text-xl font-extrabold text-emerald-700 mt-1 flex items-center gap-1.5">
-                                                <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                                                {currentPkg.stats?.correct_count}
-                                            </p>
-                                            <p className="text-[10px] text-emerald-600 mt-0.5">
-                                                Poin Akurasi: {currentPkg.stats?.accuracy_percentage}%
-                                            </p>
-                                        </div>
-
-                                        <div className="p-3.5 rounded-2xl bg-rose-50/70 border border-rose-200/80">
-                                            <p className="text-[11px] font-bold uppercase tracking-wider text-rose-700">
-                                                Salah
-                                            </p>
-                                            <p className="text-xl font-extrabold text-rose-700 mt-1 flex items-center gap-1.5">
-                                                <XCircle className="w-5 h-5 text-rose-600" />
-                                                {currentPkg.stats?.incorrect_count}
-                                            </p>
-                                            <p className="text-[10px] text-rose-600 mt-0.5">
-                                                Jawaban keliru
-                                            </p>
-                                        </div>
-
-                                        <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200/80">
-                                            <p className="text-[11px] font-bold uppercase tracking-wider text-amber-700">
-                                                Kosong
-                                            </p>
-                                            <p className="text-xl font-extrabold text-amber-700 mt-1 flex items-center gap-1.5">
-                                                <HelpCircle className="w-5 h-5 text-amber-600" />
-                                                {currentPkg.stats?.unanswered_count}
-                                            </p>
-                                            <p className="text-[10px] text-amber-600 mt-0.5">
-                                                Tidak dijawab
-                                            </p>
-                                        </div>
-                                    </>
-                                ) : (
-                                    <div className="col-span-3 p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200/80 flex items-center justify-between">
-                                        <div>
-                                            <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-700">
-                                                Tipe Modul Kepribadian (DISC)
-                                            </p>
-                                            <p className="text-xs text-indigo-900 mt-1">
-                                                Modul ini mengidentifikasi profil perilaku Dominance (D), Influence (I), Steadiness (S), & Compliance (C).
-                                            </p>
-                                        </div>
-                                        <span className="px-3 py-1.5 rounded-xl font-bold bg-indigo-600 text-white text-xs shrink-0">
-                                            Non-Kognitif
-                                        </span>
-                                    </div>
-                                )}
-                            </div>
-                        )}
-
-                        {/* Filter Bar (Khusus Kognitif) */}
-                        {!isPersonality && (
-                            <div className="flex items-center justify-between gap-2 pt-2">
-                                <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                                    <Filter className="w-3.5 h-3.5 text-slate-400" />
-                                    Filter Jawaban:
-                                </span>
-                                <div className="flex items-center gap-1.5">
-                                    <button
-                                        onClick={() => setFilterStatus('all')}
-                                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
-                                            filterStatus === 'all'
-                                                ? 'bg-slate-900 text-white'
-                                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                                        }`}
-                                    >
-                                        Semua ({questions.length})
-                                    </button>
-                                    <button
-                                        onClick={() => setFilterStatus('correct')}
-                                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
-                                            filterStatus === 'correct'
-                                                ? 'bg-emerald-600 text-white'
-                                                : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                                        }`}
-                                    >
-                                        Benar ({currentPkg?.stats?.correct_count})
-                                    </button>
-                                    <button
-                                        onClick={() => setFilterStatus('incorrect')}
-                                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
-                                            filterStatus === 'incorrect'
-                                                ? 'bg-rose-600 text-white'
-                                                : 'bg-rose-50 text-rose-700 hover:bg-rose-100'
-                                        }`}
-                                    >
-                                        Salah ({currentPkg?.stats?.incorrect_count})
-                                    </button>
-                                    <button
-                                        onClick={() => setFilterStatus('unanswered')}
-                                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
-                                            filterStatus === 'unanswered'
-                                                ? 'bg-amber-600 text-white'
-                                                : 'bg-amber-50 text-amber-700 hover:bg-amber-100'
-                                        }`}
-                                    >
-                                        Kosong ({currentPkg?.stats?.unanswered_count})
-                                    </button>
-                                </div>
-                            </div>
-                        )}
-
-                        {/* Daftar Butir Soal dan Jawaban */}
-                        <div className="space-y-4 pt-1">
-                            {filteredQuestions.length === 0 ? (
-                                <div className="py-12 text-center text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
-                                    <p className="text-xs font-medium">Tidak ada soal dengan filter status ini.</p>
-                                </div>
+                          {!isPersonality ? (
+                            q.status === "correct" ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-700 bg-emerald-100/80 px-2.5 py-0.5 rounded-full border border-emerald-200">
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                Jawaban Benar (+1 Poin)
+                              </span>
+                            ) : q.status === "incorrect" ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-rose-700 bg-rose-100/80 px-2.5 py-0.5 rounded-full border border-rose-200">
+                                <XCircle className="w-3.5 h-3.5 text-rose-600" />
+                                Jawaban Salah (0 Poin)
+                              </span>
                             ) : (
-                                filteredQuestions.map((q: any) => {
-                                    return (
-                                        <div
-                                            key={q.id}
-                                            className={`p-5 rounded-2xl border transition-all ${
-                                                q.status === 'correct'
-                                                    ? 'bg-white border-slate-200 shadow-2xs'
-                                                    : q.status === 'incorrect'
-                                                        ? 'bg-rose-50/30 border-rose-200 shadow-2xs'
-                                                        : 'bg-slate-50/60 border-slate-200'
-                                            }`}
-                                        >
-                                            {/* Nomor Soal & Status Badge */}
-                                            <div className="flex items-start justify-between gap-3 mb-2.5">
-                                                <span className="text-xs font-bold text-slate-900 bg-slate-100 px-2.5 py-1 rounded-lg">
-                                                    Soal #{q.order}
-                                                </span>
-
-                                                {!isPersonality ? (
-                                                    q.status === 'correct' ? (
-                                                        <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-700 bg-emerald-100/80 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                                                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                                                            Jawaban Benar (+1 Poin)
-                                                        </span>
-                                                    ) : q.status === 'incorrect' ? (
-                                                        <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-rose-700 bg-rose-100/80 px-2.5 py-0.5 rounded-full border border-rose-200">
-                                                            <XCircle className="w-3.5 h-3.5 text-rose-600" />
-                                                            Jawaban Salah (0 Poin)
-                                                        </span>
-                                                    ) : (
-                                                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 bg-amber-100/80 px-2.5 py-0.5 rounded-full border border-amber-200">
-                                                            <HelpCircle className="w-3.5 h-3.5 text-amber-600" />
-                                                            Tidak Dijawab
-                                                        </span>
-                                                    )
-                                                ) : (
-                                                    <span className="text-[11px] font-bold text-indigo-700 bg-indigo-50 px-2.5 py-0.5 rounded-full border border-indigo-200">
-                                                        Karakter Kerja
-                                                    </span>
-                                                )}
-                                            </div>
-
-                                            {/* Pertanyaan */}
-                                            <p className="text-xs sm:text-sm font-semibold text-slate-800 leading-relaxed mb-3">
-                                                {q.text}
-                                            </p>
-
-                                            {/* Gambar Soal (Jika Ada) */}
-                                            {q.image_url && (
-                                                <div className="mb-4 max-w-sm rounded-xl overflow-hidden border border-slate-200 bg-slate-50 p-2">
-                                                    <img
-                                                        src={q.image_url}
-                                                        alt={`Gambar Soal #${q.order}`}
-                                                        className="w-full h-auto object-contain rounded-lg max-h-48"
-                                                    />
-                                                </div>
-                                            )}
-
-                                            {/* Pilihan Opsi */}
-                                            <div className="space-y-2 mt-3">
-                                                {q.options?.map((opt: any) => {
-                                                    const isSelected = opt.is_candidate_selected
-                                                    const isCorrect = opt.is_correct_option
-
-                                                    let optionClasses = 'border-slate-200 bg-slate-50/70 text-slate-700'
-                                                    let badge = null
-
-                                                    if (!isPersonality) {
-                                                        if (isSelected && isCorrect) {
-                                                            optionClasses =
-                                                                'border-emerald-500 bg-emerald-50/90 text-emerald-900 font-bold ring-1 ring-emerald-500/30'
-                                                            badge = (
-                                                                <span className="ml-auto inline-flex items-center gap-1 text-[10px] font-black text-emerald-800 bg-emerald-200 px-2 py-0.5 rounded-md uppercase tracking-wider shrink-0">
-                                                                    ✓ Pilihan Kandidat (Benar)
-                                                                </span>
-                                                            )
-                                                        } else if (isSelected && !isCorrect) {
-                                                            optionClasses =
-                                                                'border-rose-400 bg-rose-50/90 text-rose-900 font-semibold ring-1 ring-rose-400/30'
-                                                            badge = (
-                                                                <span className="ml-auto inline-flex items-center gap-1 text-[10px] font-black text-rose-800 bg-rose-200 px-2 py-0.5 rounded-md uppercase tracking-wider shrink-0">
-                                                                    ✗ Pilihan Kandidat (Salah)
-                                                                </span>
-                                                            )
-                                                        } else if (isCorrect && !isSelected) {
-                                                            optionClasses =
-                                                                'border-emerald-300 bg-emerald-50/40 text-emerald-800 border-dashed font-medium'
-                                                            badge = (
-                                                                <span className="ml-auto inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-md shrink-0">
-                                                                    Kunci Jawaban yang Benar
-                                                                </span>
-                                                            )
-                                                        }
-                                                    } else {
-                                                        // DISC Personality
-                                                        if (isSelected) {
-                                                            optionClasses =
-                                                                'border-indigo-500 bg-indigo-50/90 text-indigo-950 font-bold ring-1 ring-indigo-500/30'
-                                                            badge = (
-                                                                <span className="ml-auto inline-flex items-center gap-1 text-[10px] font-black text-indigo-700 bg-indigo-200 px-2 py-0.5 rounded-md uppercase tracking-wider shrink-0">
-                                                                    ✓ Dipilih Kandidat
-                                                                </span>
-                                                            )
-                                                        }
-                                                    }
-
-                                                    return (
-                                                        <div
-                                                            key={opt.id}
-                                                            className={`p-3 rounded-xl border flex items-center gap-3 text-xs transition-colors ${optionClasses}`}
-                                                        >
-                                                            <span
-                                                                className={`w-6 h-6 rounded-lg font-black text-[11px] flex items-center justify-center shrink-0 ${
-                                                                    isSelected
-                                                                        ? isPersonality
-                                                                            ? 'bg-indigo-600 text-white'
-                                                                            : isCorrect
-                                                                                ? 'bg-emerald-600 text-white'
-                                                                                : 'bg-rose-600 text-white'
-                                                                        : isCorrect && !isPersonality
-                                                                            ? 'bg-emerald-200 text-emerald-800'
-                                                                            : 'bg-slate-200 text-slate-700'
-                                                                }`}
-                                                            >
-                                                                {opt.option_label}
-                                                            </span>
-
-                                                            <span className="flex-1">
-                                                                {opt.option_text}
-                                                            </span>
-
-                                                            {opt.disc_category && (
-                                                                <span className="px-1.5 py-0.5 bg-slate-200/80 rounded text-[10px] font-mono font-bold text-slate-600">
-                                                                    Tipe {opt.disc_category}
-                                                                </span>
-                                                            )}
-
-                                                            {badge}
-                                                        </div>
-                                                    )
-                                                })}
-                                            </div>
-                                        </div>
-                                    )
-                                })
-                            )}
+                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 bg-amber-100/80 px-2.5 py-0.5 rounded-full border border-amber-200">
+                                <HelpCircle className="w-3.5 h-3.5 text-amber-600" />
+                                Tidak Dijawab
+                              </span>
+                            )
+                          ) : (
+                            <span className="text-[11px] font-bold text-indigo-700 bg-indigo-50 px-2.5 py-0.5 rounded-full border border-indigo-200">
+                              Karakter Kerja
+                            </span>
+                          )}
                         </div>
-                    </div>
-                )}
-            </DialogContent>
-        </Dialog>
-    )
-}
 
+                        {/* Pertanyaan */}
+                        <p className="text-xs sm:text-sm font-semibold text-slate-800 leading-relaxed mb-3">
+                          {q.text}
+                        </p>
+
+                        {/* Gambar Soal (Jika Ada) */}
+                        {q.image_url && (
+                          <div className="mb-4 max-w-sm rounded-xl overflow-hidden border border-slate-200 bg-slate-50 p-2">
+                            <img
+                              src={q.image_url}
+                              alt={`Gambar Soal #${q.order}`}
+                              className="w-full h-auto object-contain rounded-lg max-h-48"
+                            />
+                          </div>
+                        )}
+
+                        {/* Pilihan Opsi */}
+                        <div className="space-y-2 mt-3">
+                          {q.options?.map((opt: any) => {
+                            const isSelected = opt.is_candidate_selected;
+                            const isCorrect = opt.is_correct_option;
+
+                            let optionClasses =
+                              "border-slate-200 bg-slate-50/70 text-slate-700";
+                            let badge = null;
+
+                            if (!isPersonality) {
+                              if (isSelected && isCorrect) {
+                                optionClasses =
+                                  "border-emerald-500 bg-emerald-50/90 text-emerald-900 font-bold ring-1 ring-emerald-500/30";
+                                badge = (
+                                  <span className="ml-auto inline-flex items-center gap-1 text-[10px] font-black text-emerald-800 bg-emerald-200 px-2 py-0.5 rounded-md uppercase tracking-wider shrink-0">
+                                    ✓ Pilihan Kandidat (Benar)
+                                  </span>
+                                );
+                              } else if (isSelected && !isCorrect) {
+                                optionClasses =
+                                  "border-rose-400 bg-rose-50/90 text-rose-900 font-semibold ring-1 ring-rose-400/30";
+                                badge = (
+                                  <span className="ml-auto inline-flex items-center gap-1 text-[10px] font-black text-rose-800 bg-rose-200 px-2 py-0.5 rounded-md uppercase tracking-wider shrink-0">
+                                    ✗ Pilihan Kandidat (Salah)
+                                  </span>
+                                );
+                              } else if (isCorrect && !isSelected) {
+                                optionClasses =
+                                  "border-emerald-300 bg-emerald-50/40 text-emerald-800 border-dashed font-medium";
+                                badge = (
+                                  <span className="ml-auto inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-md shrink-0">
+                                    Kunci Jawaban yang Benar
+                                  </span>
+                                );
+                              }
+                            } else {
+                              // DISC Personality
+                              if (isSelected) {
+                                optionClasses =
+                                  "border-indigo-500 bg-indigo-50/90 text-indigo-950 font-bold ring-1 ring-indigo-500/30";
+                                badge = (
+                                  <span className="ml-auto inline-flex items-center gap-1 text-[10px] font-black text-indigo-700 bg-indigo-200 px-2 py-0.5 rounded-md uppercase tracking-wider shrink-0">
+                                    ✓ Dipilih Kandidat
+                                  </span>
+                                );
+                              }
+                            }
+
+                            return (
+                              <div
+                                key={opt.id}
+                                className={`p-3 rounded-xl border flex items-center gap-3 text-xs transition-colors ${optionClasses}`}
+                              >
+                                <span
+                                  className={`w-6 h-6 rounded-lg font-black text-[11px] flex items-center justify-center shrink-0 ${
+                                    isSelected
+                                      ? isPersonality
+                                        ? "bg-indigo-600 text-white"
+                                        : isCorrect
+                                          ? "bg-emerald-600 text-white"
+                                          : "bg-rose-600 text-white"
+                                      : isCorrect && !isPersonality
+                                        ? "bg-emerald-200 text-emerald-800"
+                                        : "bg-slate-200 text-slate-700"
+                                  }`}
+                                >
+                                  {opt.option_label}
+                                </span>
+
+                                <span className="flex-1">
+                                  {opt.option_text}
+                                </span>
+
+                                {opt.disc_category && (
+                                  <span className="px-1.5 py-0.5 bg-slate-200/80 rounded text-[10px] font-mono font-bold text-slate-600">
+                                    Tipe {opt.disc_category}
+                                  </span>
+                                )}
+
+                                {badge}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
