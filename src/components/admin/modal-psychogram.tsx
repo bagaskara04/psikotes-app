@@ -13,10 +13,8 @@ import {
     Briefcase,
     Mail,
     Phone,
-    User,
     Sparkles,
     CheckCircle2,
-    XCircle,
     FileSearch,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -29,14 +27,56 @@ import {
     DialogTrigger,
 } from '@/components/ui/dialog'
 
+type DiscTrait = 'D' | 'I' | 'S' | 'C'
+
+interface DiscScores {
+    D: number
+    I: number
+    S: number
+    C: number
+}
+
+interface PsychogramSession {
+    id: string
+    status: string
+    total_score: number | null
+    tab_switch_count?: number
+    result_summary?: {
+        type?: string
+        dominant_trait?: string
+        profile_title?: string
+        description?: string
+        grade?: string
+        score?: number
+        total_questions?: number
+        disc_scores?: Partial<Record<DiscTrait, number>>
+        most_scores?: Partial<Record<DiscTrait, number>>
+        least_scores?: Partial<Record<DiscTrait, number>>
+    }
+    test_packages?: {
+        category?: string
+        title?: string
+    }
+}
+
+interface PsychogramCandidate {
+    id: string
+    full_name: string
+    email: string
+    target_position: string
+    phone_number?: string | null
+    created_at: string
+    candidate_sessions?: PsychogramSession[]
+}
+
 interface ModalPsychogramProps {
-    candidate: any
+    candidate: PsychogramCandidate
 }
 
 export function ModalPsychogram({ candidate }: ModalPsychogramProps) {
     const [open, setOpen] = useState(false)
 
-    const sessions: any[] = candidate.candidate_sessions || []
+    const sessions = candidate.candidate_sessions || []
     const isCompleted = sessions.length > 0 && sessions.every((s) => s.status === 'completed')
 
     // cari sesi disc dan sesi kognitif
@@ -51,7 +91,14 @@ export function ModalPsychogram({ candidate }: ModalPsychogramProps) {
     )
 
     const discSummary = discSession?.result_summary
-    const discScores = discSummary?.disc_scores || { D: 0, I: 0, S: 0, C: 0 }
+    const toDiscScores = (scores?: Partial<Record<DiscTrait, number>>): DiscScores => ({
+        D: scores?.D ?? 0,
+        I: scores?.I ?? 0,
+        S: scores?.S ?? 0,
+        C: scores?.C ?? 0,
+    })
+
+    const discScores = toDiscScores(discSummary?.disc_scores)
     const totalDiscScore = Math.max(
         1,
         (discScores.D || 0) +
@@ -60,24 +107,27 @@ export function ModalPsychogram({ candidate }: ModalPsychogramProps) {
         (discScores.C || 0)
     )
 
-    const mostScores = discSummary?.most_scores || discScores
-    const leastScores = discSummary?.least_scores || { D: 0, I: 0, S: 0, C: 0 }
-    const mirrorScores = discSummary?.disc_scores || {
-        D: (mostScores.D || 0) - (leastScores.D || 0),
-        I: (mostScores.I || 0) - (leastScores.I || 0),
-        S: (mostScores.S || 0) - (leastScores.S || 0),
-        C: (mostScores.C || 0) - (leastScores.C || 0),
-    }
+    const mostScores = toDiscScores(discSummary?.most_scores ?? discScores)
+    const leastScores = toDiscScores(discSummary?.least_scores)
+    const mirrorScores = discSummary?.disc_scores
+        ? toDiscScores(discSummary.disc_scores)
+        : {
+            D: mostScores.D - leastScores.D,
+            I: mostScores.I - leastScores.I,
+            S: mostScores.S - leastScores.S,
+            C: mostScores.C - leastScores.C,
+        }
 
-    const getHighestTrait = (scores: { [key: string]: number }) => {
-        let maxTrait = 'D'
+    const getHighestTrait = (scores: DiscScores): DiscTrait => {
+        let maxTrait: DiscTrait = 'D'
         let maxVal = -999
-        Object.entries(scores).forEach(([trait, val]) => {
+        for (const trait of ['D', 'I', 'S', 'C'] as const) {
+            const val = scores[trait]
             if (val > maxVal) {
                 maxVal = val
                 maxTrait = trait
             }
-        })
+        }
         return maxTrait
     }
 
@@ -480,10 +530,10 @@ export function ModalPsychogram({ candidate }: ModalPsychogramProps) {
                             {/* Bar Distribusi Karakter DISC */}
                             <div className="space-y-2.5 pt-1">
                                 {[
-                                    { label: 'Dominance (D)', key: 'D', color: 'bg-rose-500', barBg: 'bg-rose-50', textColor: 'text-rose-700' },
-                                    { label: 'Influence (I)', key: 'I', color: 'bg-amber-500', barBg: 'bg-amber-50', textColor: 'text-amber-700' },
-                                    { label: 'Steadiness (S)', key: 'S', color: 'bg-emerald-500', barBg: 'bg-emerald-50', textColor: 'text-emerald-700' },
-                                    { label: 'Conscientiousness (C)', key: 'C', color: 'bg-indigo-500', barBg: 'bg-indigo-50', textColor: 'text-indigo-700' },
+                                    { label: 'Dominance (D)', key: 'D' as const, color: 'bg-rose-500', barBg: 'bg-rose-50', textColor: 'text-rose-700' },
+                                    { label: 'Influence (I)', key: 'I' as const, color: 'bg-amber-500', barBg: 'bg-amber-50', textColor: 'text-amber-700' },
+                                    { label: 'Steadiness (S)', key: 'S' as const, color: 'bg-emerald-500', barBg: 'bg-emerald-50', textColor: 'text-emerald-700' },
+                                    { label: 'Conscientiousness (C)', key: 'C' as const, color: 'bg-indigo-500', barBg: 'bg-indigo-50', textColor: 'text-indigo-700' },
                                 ].map((item) => {
                                     const val = discScores[item.key] || 0
                                     const pct = Math.round((val / totalDiscScore) * 100)
