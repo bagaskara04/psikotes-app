@@ -29,7 +29,51 @@ export default function ExamActiveRoomPage() {
 
     // Map Jawaban
     const [answers, setAnswers] = useState<{ [qId: string]: string }>({})
+
+    // MAP JAWABAN DISC
+    const [discAnswers, setDiscAnswers] = useState<{ [qId: string]: { most?: string; least?: string } }>({})
     const [savingId, setSavingId] = useState<string | null>(null)
+
+    // handler memilih opsi DISC
+    const handleSelectDiscOption = async (questionId: string, optionId: string, type: 'most' | 'least') => {
+        const current = discAnswers[questionId] || {}
+        let nextMost = current.most
+        let nextLeast = current.least
+
+        if (type === 'most') {
+            if (nextLeast === optionId) nextLeast = undefined
+            nextMost = optionId
+        } else {
+            if (nextMost === optionId) nextMost = undefined
+            nextLeast = optionId
+        }
+
+        const updated = { most: nextMost, least: nextLeast }
+        setDiscAnswers((prev) => ({ ...prev, [questionId]: updated }))
+        setSavingId(questionId)
+
+        const currentQ = questions.find((q) => q.id === questionId)
+        const matchedSession = examData?.sessions?.find(
+            (s: any) => s.package_id === currentQ?.package_id
+        )
+        try {
+            await fetch('/api/exam/answer', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    session_id: matchedSession?.id || examData?.sessions?.[0]?.id,
+                    question_id: questionId,
+                    selected_option_id: nextMost || nextLeast, // fallback
+                    selected_disc_most: nextMost || null,
+                    selected_disc_least: nextLeast || null,
+                }),
+            })
+        } catch (e) {
+            console.error('Gagal auto-save jawaban DISC:', e)
+        } finally {
+            setTimeout(() => setSavingId(null), 600)
+        }
+    }
 
     // State soal ditandai ragu ragu
     const [flagged, setFlagged] = useState<{ [qId: string]: boolean }>({})
@@ -92,12 +136,23 @@ export default function ExamActiveRoomPage() {
                     setExamData(json.data)
                     setQuestions(json.data.questions || [])
 
-                    // Hitung total durasi
-                    const totalMinutes = (json.data.sessions || []).reduce(
-                        (acc: number, s: any) => acc + (s.test_packages?.duration_minutes || 30),
-                        0
-                    )
-                    setTimeLeft(totalMinutes * 60)
+                    // timer sinkron dari server
+                    if (typeof json.data.remaining_seconds === 'number') {
+                        setTimeLeft(json.data.remaining_seconds)
+                        if (json.data.remaining_seconds <= 0) {
+                            alert('Waktu ujian telah berakhir.')
+                            handleSubmitExam()
+                            return
+                        }
+                    } else {
+                        // fallback jika durasi paket tidak ada
+                        // Hitung total durasi
+                        const totalMinutes = (json.data.sessions || []).reduce(
+                            (acc: number, s: any) => acc + (s.test_packages?.duration_minutes || 30),
+                            0
+                        )
+                        setTimeLeft(totalMinutes * 60)
+                    }
                 } else {
                     alert(json.error || 'Gagal memuat soal ujian.')
                     router.replace(`/exam/${token}`)
@@ -203,14 +258,41 @@ export default function ExamActiveRoomPage() {
             }
         }
 
+        const handleContextMenu = (e: MouseEvent) => {
+            e.preventDefault()
+        }
+
+        const handleClipboard = (e: ClipboardEvent) => {
+            e.preventDefault()
+        }
+
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (
+                (e.ctrlKey && ['c', 'v', 'x', 'u', 'a'].includes(e.key.toLowerCase())) || e.key === 'F12' ||
+                (e.ctrlKey && e.shiftKey && ['i', 'j', 'c'].includes(e.key.toLowerCase()))
+            ) {
+                e.preventDefault()
+            }
+        }
+
         document.addEventListener('visibilitychange', handleVisibilityChange)
         window.addEventListener('blur', handleWindowBlur)
         document.addEventListener('fullscreenchange', handleFullscreenChange)
+        document.addEventListener('contextmenu', handleContextMenu)
+        document.addEventListener('copy', handleClipboard)
+        document.addEventListener('cut', handleClipboard)
+        document.addEventListener('paste', handleClipboard)
+        document.addEventListener('keydown', handleKeyDown)
 
         return () => {
             document.removeEventListener('visibilitychange', handleVisibilityChange)
             window.removeEventListener('blur', handleWindowBlur)
             document.removeEventListener('fullscreenchange', handleFullscreenChange)
+            document.removeEventListener('contextmenu', handleContextMenu)
+            document.removeEventListener('copy', handleClipboard)
+            document.removeEventListener('cut', handleClipboard)
+            document.removeEventListener('paste', handleClipboard)
+            document.removeEventListener('keydown', handleKeyDown)
         }
     }, [recordViolation, violationCount])
 
@@ -254,7 +336,24 @@ export default function ExamActiveRoomPage() {
 
     const currentQ = questions[currentIdx]
     const totalQuestions = questions.length
-    const answeredCount = Object.keys(answers).length
+
+    // helper apakah suaru soal sudah dijawab
+    const checkIsAnswered = (q: any) => {
+        if (!q) return false
+        const isDisc = q.question_type === 'disc' || q.question_options?.some((o: any) => !!o.disc_category)
+        if (isDisc) {
+            const da = discAnswers[q.id]
+            return Boolean(da?.most && da?.least) //wajib pilih most dan least
+        }
+        return Boolean(answers[q.id])
+    }
+
+    const answeredCount = questions.filter((q) => checkIsAnswered(q)).length
+    const isCurrentQDisc = Boolean(
+        currentQ?.question_type === 'disc' ||
+        currentQ?.question_options?.some((o: any) => !!o.disc_category)
+    )
+
     const isTimeCritical = timeLeft < 300
 
     return (
@@ -296,7 +395,7 @@ export default function ExamActiveRoomPage() {
             <main className="max-w-7xl mx-auto w-full p-4 sm:p-8 flex-1 grid grid-cols-1 lg:grid-cols-4 gap-6">
                 {/* Kolom Kiri: Butir Soal dan Pilihan Jawaban */}
                 <div className="lg:col-span-3 space-y-6">
-                    <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-sm min-h-[420px] flex flex-col justify-between">
+                    <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-sm min-h-[420px] flex flex-col justify-between select-none">
                         {currentQ ? (
                             <div>
                                 {/* Header Nomor Soal */}
@@ -311,9 +410,13 @@ export default function ExamActiveRoomPage() {
                                     </div>
 
                                     <span className="text-xs text-slate-500 font-medium">
-                                        {answers[currentQ.id] ? (
+                                        {checkIsAnswered(currentQ) ? (
                                             <span className="text-emerald-600 font-bold flex items-center gap-1">
-                                                <Check className="w-3.5 h-3.5" /> Sudah Terjawab
+                                                <Check className="w-3.5 h-3.5" /> Sudah Terjawab Lengkap
+                                            </span>
+                                        ) : isCurrentQDisc ? (
+                                            <span className="text-amber-600 font-medium text-[11px]">
+                                                {discAnswers[currentQ.id]?.most && !discAnswers[currentQ.id]?.least ? 'Pilih 1 pernyataan Kurang (K)' : !discAnswers[currentQ.id]?.most && discAnswers[currentQ.id]?.least ? 'Pilih 1 pertanyaan Paling (P)' : 'Pilih 1 Paling (P) & 1 Kurang (K)'}
                                             </span>
                                         ) : (
                                             'Belum Terjawab'
@@ -322,8 +425,8 @@ export default function ExamActiveRoomPage() {
                                 </div>
 
                                 {/* Teks Pertanyaan */}
-                                <p className="text-base sm:text-lg font-semibold text-slate-900 leading-relaxed mb-6 whitespace-pre-wrap">
-                                    {currentQ.question_text}
+                                <p className="text-base sm:text-lg font-semibold text-slate-900 leading-relaxed mb-4 whitespace-pre-wrap">
+                                    {currentQ.question_text || (isCurrentQDisc ? 'Pilihlah satu pernyataan yang PALING menggambarkan diri Anda (P), dan satu pernyataan yang PALING KURANG menggambarkan diri Anda (K).' : '')}
                                 </p>
 
                                 {/* Gambar lampiran jika ada */}
@@ -337,39 +440,101 @@ export default function ExamActiveRoomPage() {
                                     </div>
                                 )}
 
-                                {/* Pilihan Opsi Jawaban */}
-                                <div className="space-y-3">
-                                    {currentQ.question_options?.map((opt: any) => {
-                                        const isSelected = answers[currentQ.id] === opt.id
-
-                                        return (
-                                            <button
-                                                key={opt.id}
-                                                type="button"
-                                                onClick={() => handleSelectOption(currentQ.id, opt.id)}
-                                                className={`w-full text-left p-4 rounded-2xl border transition-all flex items-center gap-4 ${isSelected
-                                                    ? 'border-indigo-600 bg-indigo-50/60 shadow-sm shadow-indigo-500/10'
-                                                    : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50/50 bg-white'
-                                                    }`}
-                                            >
-                                                <div
-                                                    className={`w-8 h-8 rounded-xl font-bold text-xs flex items-center justify-center shrink-0 border transition-colors ${isSelected
-                                                        ? 'bg-indigo-600 text-white border-indigo-600'
-                                                        : 'bg-slate-100 text-slate-700 border-slate-200'
-                                                        }`}
-                                                >
-                                                    {opt.option_label}
-                                                </div>
-                                                <span
-                                                    className={`text-sm ${isSelected ? 'font-semibold text-indigo-950' : 'text-slate-800'
-                                                        }`}
-                                                >
-                                                    {opt.option_text}
+                                {/* JIKA SOAL DISC: TAMPILKAN TABEL PALING (P) & KURANG (K) */}
+                                {isCurrentQDisc ? (
+                                    <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-xs">
+                                        <div className="bg-slate-50 border-b border-slate-200 px-4 py-3 flex items-center justify-between text-xs font-bold text-slate-700">
+                                            <span className="flex-1">Karakter / Pernyataan Gambaran Diri</span>
+                                            <div className="flex items-center gap-6 text-center shrink-0 pr-2">
+                                                <span className="w-14 text-indigo-700 bg-indigo-50 py-1 rounded-lg border border-indigo-200">
+                                                    P (Paling)
                                                 </span>
-                                            </button>
-                                        )
-                                    })}
-                                </div>
+                                                <span className="w-14 text-rose-700 bg-rose-50 py-1 rounded-lg border border-rose-200">
+                                                    K (Kurang)
+                                                </span>
+                                            </div>
+                                        </div>
+                                        <div className="divide-y divide-slate-100">
+                                            {currentQ.question_options?.map((opt: any) => {
+                                                const currentSelection = discAnswers[currentQ.id] || {}
+                                                const isMost = currentSelection.most === opt.id
+                                                const isLeast = currentSelection.least === opt.id
+
+                                                return (
+                                                    <div key={opt.id}
+                                                        className={`p-4 flex items-center justify-between gap-4 transition-colors ${isMost ? 'bg-indigo-50/50' : isLeast ? 'bg-rose-50/50' : 'hover:bg-slate-50/50'
+                                                            }`}>
+                                                        <div className="flex items-center gap-3 flex-1 min-w-0">
+                                                            <span className="w-6 h-6 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold flex items-center justify-center shrink-0">
+                                                                {opt.option_label}
+                                                            </span>
+                                                            <span className="text-sm text-slate-800 font-medium leading-snug">
+                                                                {opt.option_text}
+                                                            </span>
+                                                        </div>
+
+                                                        {/* Radio P & K */}
+                                                        <div className="flex items-center gap-6 shrink-0 pr-2">
+                                                            {/* Tombol P (Paling) */}
+                                                            <button type="button" onClick={() => handleSelectDiscOption(currentQ.id, opt.id, 'most')}
+                                                                className={`w-14 h-9 rounded-xl font-bold text-xs flex items-center justify-center transition-all border ${isMost ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm shadow-indigo-500/20'
+                                                                    : 'bg-white border-slate-200 text-slate-600 hover:border-indigo-300 hover:bg-indigo-50/40'
+                                                                    }`}
+                                                            >
+                                                                {isMost ? <Check className="w-4 h-4" /> : 'P'}
+                                                            </button>
+                                                            {/* Tombol K (Kurang) */}
+                                                            <button type="button"
+                                                                onClick={() => handleSelectDiscOption(currentQ.id, opt.id, 'least')}
+                                                                className={`w-14 h-9 rounded-xl font-bold text-xs flex items-center justify-center transition-all border ${isLeast ? 'bg-rose-600 text-white border-rose-600 shadow-sm shadow-rose-500/20'
+                                                                    : 'bg-white border-slate-200 text-slate-600 hover:border-rose-300 hover:bg-rose-50/40'
+                                                                    }`}
+                                                            >
+                                                                {isLeast ? <Check className="w-4 h-4" /> : 'K'}
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                )
+                                            })}
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div className="space-y-3">
+                                        {currentQ.question_options?.map((opt: any) => {
+                                            const isSelected = answers[currentQ.id] === opt.id
+
+                                            return (
+                                                <button
+                                                    key={opt.id}
+                                                    type="button"
+                                                    onClick={() => handleSelectOption(currentQ.id, opt.id)}
+                                                    className={`w-full text-left p-4 rounded-2xl border transition-all flex items-center gap-4 ${isSelected
+                                                        ? 'border-indigo-600 bg-indigo-50/60 shadow-sm shadow-indigo-500/10'
+                                                        : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50/50 bg-white'
+                                                        }`}
+                                                >
+                                                    <div
+                                                        className={`w-8 h-8 rounded-xl font-bold text-xs flex items-center justify-center shrink-0 border transition-colors ${isSelected
+                                                            ? 'bg-indigo-600 text-white border-indigo-600'
+                                                            : 'bg-slate-100 text-slate-700 border-slate-200'
+                                                            }`}
+                                                    >
+                                                        {opt.option_label}
+                                                    </div>
+                                                    <span
+                                                        className={`text-sm ${isSelected ? 'font-semibold text-indigo-950' : 'text-slate-800'
+                                                            }`}
+                                                    >
+                                                        {opt.option_text}
+                                                    </span>
+                                                </button>
+                                            )
+                                        })}
+                                    </div>
+                                )}
+
+                                {/* Pilihan Opsi Jawaban */}
+
                             </div>
                         ) : (
                             <div className="text-center py-12 text-slate-400">Tidak ada soal untuk nomor ini.</div>
@@ -433,7 +598,7 @@ export default function ExamActiveRoomPage() {
                         {/* Grid Tombol Nomor Soal */}
                         <div className="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-4 gap-2">
                             {questions.map((q, idx) => {
-                                const isAnswered = !!answers[q.id]
+                                const isAnswered = checkIsAnswered(q)
                                 const isFlagged = !!flagged[q.id]
                                 const isCurrent = currentIdx === idx
 
@@ -596,9 +761,8 @@ export default function ExamActiveRoomPage() {
                                 <span className="text-slate-500">
                                     Soal Terjawab Mantap:
                                 </span>
-                                <strong className="text-emerald-700">{answeredCount - Object.values(flagged).filter(Boolean).length} Soal</strong>
                                 <strong className="text-emerald-700">
-                                    {questions.filter((q) => answers[q.id] && !flagged[q.id]).length} Soal
+                                    {questions.filter((q) => checkIsAnswered(q) && !flagged[q.id]).length} Soal
                                 </strong>
                             </div>
                             {Object.values(flagged).filter(Boolean).length > 0 && (

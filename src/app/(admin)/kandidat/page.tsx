@@ -8,7 +8,6 @@ import {
   Search,
   Copy,
   Check,
-  ChevronDown,
   Clock,
   CheckCircle2,
   AlertTriangle,
@@ -46,6 +45,11 @@ import {
 import { ModalPsychogram } from "@/components/admin/modal-psychogram";
 import { ModalImportCandidates } from "@/components/admin/modal-import-candidates";
 import { ModalReviewAnswers } from "@/components/admin/modal-review-answers";
+import {
+  ModalInvitationTemplate,
+  formatWhatsAppInvitation,
+  formatEmailInvitation,
+} from "@/components/admin/modal-invitation-template";
 import { AllPositionPresets, getPresetForPosition } from "@/lib/spk-helper";
 
 // =====================================================
@@ -90,16 +94,7 @@ interface PackageItem {
   question_count: number;
 }
 
-type StatusFilter = "all" | "invited" | "in_progress" | "completed";
-
-type NoticeType = "success" | "error" | "warning" | "info";
-
-interface NoticeState {
-  open: boolean;
-  type: NoticeType;
-  title: string;
-  message: string;
-}
+type StatusFilter = "all" | "invited" | "in_progress" | "completed" | "expired";
 
 // =====================================================
 // MAIN COMPONENT
@@ -109,6 +104,10 @@ export default function CandidateManagementPage() {
   const [candidates, setCandidates] = useState<CandidateItem[]>([]);
   const [packages, setPackages] = useState<PackageItem[]>([]);
 
+  const [positionFilter, setPositionFilter] = useState<string>("all");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkLoading, setBulkLoading] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -117,38 +116,12 @@ export default function CandidateManagementPage() {
   const [submitting, setSubmitting] = useState(false);
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
   const [newlyCreatedLink, setNewlyCreatedLink] = useState<string | null>(null);
-  const [newLinkCopied, setNewLinkCopied] = useState(false);
-
-  // State untuk modal konfirmasi reset ujian
-  const [selectedResetCandidate, setSelectedResetCandidate] =
-    useState<CandidateItem | null>(null);
-  const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
-  const [isResetting, setIsResetting] = useState(false);
-
-  // State untuk modal konfirmasi hapus kandidat
-  const [deleteTarget, setDeleteTarget] = useState<CandidateItem | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
-
-  // State untuk dialog notifikasi (pengganti alert bawaan browser)
-  const [notice, setNotice] = useState<NoticeState>({
-    open: false,
-    type: "info",
-    title: "",
-    message: "",
-  });
-
-  const showNotice = (type: NoticeType, title: string, message: string) => {
-    setNotice({ open: true, type, title, message });
-  };
 
   // Master preset posisi dari SPK dan mode posisi custom
   const [allPositionPresets, setAllPositionPresets] =
     useState<AllPositionPresets | null>(null);
   const [isCustomPosition, setIsCustomPosition] = useState(false);
   const [customPositionName, setCustomPositionName] = useState("");
-
-  const [isPositionDropdownOpen, setIsPositionDropdownOpen] = useState(false);
-  const [isExpiryDropdownOpen, setIsExpiryDropdownOpen] = useState(false);
 
   const [formData, setFormData] = useState({
     full_name: "",
@@ -174,14 +147,23 @@ export default function CandidateManagementPage() {
     }
   };
 
+  const loadCandidates = async () => {
+    const res = await fetch("/api/candidates");
+    const json: { success?: boolean; data?: CandidateItem[] } =
+      await res.json();
+    return json.success ? (json.data ?? null) : null;
+  };
+
+  const loadPackages = async () => {
+    const res = await fetch("/api/packages");
+    const json: { success?: boolean; data?: PackageItem[] } = await res.json();
+    return json.success ? (json.data ?? null) : null;
+  };
+
   const fetchCandidates = async () => {
     try {
-      const res = await fetch("/api/candidates");
-      const json = await res.json();
-
-      if (json.success && json.data) {
-        setCandidates(json.data);
-      }
+      const data = await loadCandidates();
+      if (data) setCandidates(data);
     } catch (err) {
       console.error("Gagal memuat kandidat:", err);
     } finally {
@@ -189,22 +171,36 @@ export default function CandidateManagementPage() {
     }
   };
 
-  const fetchPackages = async () => {
-    try {
-      const res = await fetch("/api/packages");
-      const json = await res.json();
-
-      if (json.success && json.data) {
-        setPackages(json.data);
-      }
-    } catch (err) {
-      console.error("Gagal memuat paket tes:", err);
-    }
-  };
-
   useEffect(() => {
-    fetchCandidates();
-    fetchPackages();
+    let isMounted = true;
+
+    const loadInitialData = async () => {
+      const [candidateResult, packageResult] = await Promise.allSettled([
+        loadCandidates(),
+        loadPackages(),
+      ]);
+
+      if (!isMounted) return;
+
+      if (candidateResult.status === "fulfilled") {
+        if (candidateResult.value) setCandidates(candidateResult.value);
+      } else {
+        console.error("Gagal memuat kandidat:", candidateResult.reason);
+      }
+
+      if (packageResult.status === "fulfilled") {
+        if (packageResult.value) setPackages(packageResult.value);
+      } else {
+        console.error("Gagal memuat paket tes:", packageResult.reason);
+      }
+
+      setLoading(false);
+    };
+
+    void loadInitialData();
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   // =====================================================
@@ -219,11 +215,7 @@ export default function CandidateManagementPage() {
       : formData.target_position.trim();
 
     if (!finalPosition) {
-      showNotice(
-        "warning",
-        "Posisi belum dipilih",
-        "Silakan pilih atau masukkan posisi pekerjaan untuk kandidat.",
-      );
+      alert("Silakan pilih atau masukkan posisi pekerjaan untuk kandidat.");
       return;
     }
 
@@ -259,7 +251,6 @@ export default function CandidateManagementPage() {
           `/exam/${result.data?.candidate?.access_token}`;
 
         setNewlyCreatedLink(link);
-        setNewLinkCopied(false);
         await fetchCandidates();
 
         setFormData({
@@ -272,18 +263,12 @@ export default function CandidateManagementPage() {
         setIsCustomPosition(false);
         setCustomPositionName("");
       } else {
-        showNotice(
-          "error",
-          "Gagal mendaftarkan kandidat",
-          result.error || "Terjadi kesalahan saat menyimpan data kandidat.",
-        );
+        alert(result.error || "Gagal mendaftarkan kandidat");
       }
-    } catch (err: any) {
-      showNotice(
-        "error",
-        "Terjadi kesalahan",
-        err?.message || "Error tidak diketahui.",
-      );
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Error tidak diketahui";
+      alert("Terjadi kesalahan: " + message);
     } finally {
       setSubmitting(false);
     }
@@ -293,180 +278,96 @@ export default function CandidateManagementPage() {
   // DELETE CANDIDATE
   // =====================================================
 
-  const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
-
-    setIsDeleting(true);
+  const handleDeleteCandidate = async (
+    candidateId: string,
+    candidateName: string,
+  ) => {
+    if (
+      !confirm(
+        `Apakah Anda yakin ingin menghapus kandidat "${candidateName}" beserta seluruh hasil ujiannya?`,
+      )
+    ) {
+      return;
+    }
 
     try {
-      const res = await fetch(`/api/candidates/${deleteTarget.id}`, {
+      const res = await fetch(`/api/candidates/${candidateId}`, {
         method: "DELETE",
       });
-      const result = await res.json().catch(() => null);
+      const result = await res.json();
 
-      const name = deleteTarget.full_name;
-      setDeleteTarget(null);
-
-      if (res.ok && result?.success) {
-        await fetchCandidates();
-        showNotice(
-          "success",
-          "Kandidat dihapus",
-          `Kandidat "${name}" beserta seluruh hasil ujiannya berhasil dihapus.`,
-        );
+      if (result.success) {
+        fetchCandidates();
       } else {
-        showNotice(
-          "error",
-          "Gagal menghapus kandidat",
-          result?.error || `Server mengembalikan error (${res.status}).`,
-        );
+        alert(result.error || "Gagal menghapus kandidat");
       }
     } catch (err) {
       console.error("Error deleting candidate:", err);
-      setDeleteTarget(null);
-      showNotice(
-        "error",
-        "Koneksi bermasalah",
-        "Tidak dapat terhubung ke server saat menghapus kandidat.",
-      );
-    } finally {
-      setIsDeleting(false);
+      alert("Terjadi kesalahan jaringan saat menghapus kandidat.");
     }
   };
 
   // =====================================================
   // RESET EXAM CANDIDATE
   // =====================================================
+  const handleResetExam = async (
+    candidateId: string,
+    candidateName: string,
+  ) => {
+    const isConfirmed = confirm(
+      `Apakah Anda yakin ingin me-reset ujian kandidat "${candidateName}"?\n\n` +
+        `Konsekuensi:\n` +
+        `1. Seluruh lembar jawaban yang tersimpan akan dikosongkan. \n` +
+        `2. Status ujian akan kembali ke "Diundang".\n` +
+        `3. Catatan pelanggaran anti-cheat dan skor akan kembali ke 0.\n` +
+        `4. Masa berlaku token otomatis diperpanjang +3 hari ke depan. \n\n` +
+        `Kandidat dapat langsung mengerjakan ujian kembali melalui tautan yang sama.`,
+    );
 
-  const handleResetExam = async () => {
-    if (!selectedResetCandidate) return;
-
-    setIsResetting(true);
+    if (!isConfirmed) return;
 
     try {
-      const res = await fetch(
-        `/api/candidates/${selectedResetCandidate.id}/reset`,
-        { method: "POST" },
-      );
-      // .catch agar tidak crash kalau server membalas HTML (misalnya 404)
-      const result = await res.json().catch(() => null);
+      const res = await fetch(`/api/candidates/${candidateId}/reset`, {
+        method: "POST",
+      });
+      const result = await res.json();
 
-      setIsResetDialogOpen(false);
-      setSelectedResetCandidate(null);
-
-      if (res.ok && result?.success) {
-        await fetchCandidates();
-        showNotice(
-          "success",
-          "Ujian berhasil di-reset",
-          result.message ||
-            "Kandidat dapat mengerjakan ujian kembali melalui tautan yang sama.",
-        );
+      if (result.success) {
+        alert(result.message);
+        fetchCandidates();
       } else {
-        showNotice(
-          "error",
-          "Gagal me-reset ujian",
-          result?.error ||
-            `Server mengembalikan error (${res.status}). Pastikan route API reset sudah dibuat.`,
-        );
+        alert(result.error || "Gagal me-reset ujian.");
       }
     } catch (err) {
       console.error("Error resetting exam:", err);
-      setIsResetDialogOpen(false);
-      setSelectedResetCandidate(null);
-      showNotice(
-        "error",
-        "Koneksi bermasalah",
-        "Tidak dapat terhubung ke server. Periksa koneksi lalu coba lagi.",
-      );
-    } finally {
-      setIsResetting(false);
+      alert("Terjadi kesalahan jaringan saat me-reset ujian.");
     }
   };
 
   // =====================================================
-  // EXPORT EXCEL
+  // EXPORT CSV
   // =====================================================
 
-  const handleExportExcel = async () => {
+  const handleExportCSV = () => {
     if (filteredCandidates.length === 0) {
-      showNotice(
-        "info",
-        "Tidak ada data",
-        "Tidak ada data pelamar untuk diekspor.",
-      );
+      alert("Tidak ada data pelamar untuk diekspor.");
       return;
     }
 
-    const ExcelJS = (await import("exceljs")).default;
-    const workbook = new ExcelJS.Workbook();
-    workbook.creator = "PsychoTest HR Enterprise";
-
-    const sheet = workbook.addWorksheet("Rekap Pelamar", {
-      views: [{ state: "frozen", xSplit: 2, ySplit: 4 }],
-    });
-
-    const fill = (argb: string) => ({
-      type: "pattern" as const,
-      pattern: "solid" as const,
-      fgColor: { argb },
-    });
-    const border = {
-      top: { style: "thin" as const, color: { argb: "FFE2E8F0" } },
-      left: { style: "thin" as const, color: { argb: "FFE2E8F0" } },
-      bottom: { style: "thin" as const, color: { argb: "FFE2E8F0" } },
-      right: { style: "thin" as const, color: { argb: "FFE2E8F0" } },
-    };
-
-    const columns = [
-      { header: "No", width: 6 },
-      { header: "Nama Kandidat", width: 26 },
-      { header: "Email", width: 30 },
-      { header: "No. Telepon", width: 18 },
-      { header: "Posisi Dilamar", width: 24 },
-      { header: "Status Asesmen", width: 22 },
-      ...packages.map((p) => ({ header: p.title, width: 24 })),
-      { header: "Integritas (Pindah Tab)", width: 22 },
-      { header: "Tanggal Registrasi", width: 18 },
+    const headers = [
+      "No",
+      "Nama Kandidat",
+      "Email",
+      "Nomor Telepon",
+      "Posisi Dilamar",
+      "Status Asesmen",
+      "Hasil Tiap Modul Tes",
+      "Tipe Karakter DISC",
+      "Integritas (Anti-Cheat)",
+      "Tanggal Registrasi",
     ];
-    const lastCol = columns.length;
-    sheet.columns = columns.map((c) => ({ width: c.width }));
 
-    const exportDate = new Date().toLocaleDateString("id-ID", {
-      day: "numeric",
-      month: "long",
-      year: "numeric",
-    });
-
-    sheet.mergeCells(1, 1, 1, lastCol);
-    const titleCell = sheet.getCell(1, 1);
-    titleCell.value = "REKAP PELAMAR ASESMEN PSIKOTES";
-    titleCell.font = { size: 16, bold: true, color: { argb: "FF1E1B4B" } };
-    titleCell.alignment = { vertical: "middle", horizontal: "left" };
-    sheet.getRow(1).height = 28;
-
-    sheet.mergeCells(2, 1, 2, lastCol);
-    const subCell = sheet.getCell(2, 1);
-    subCell.value = `Tanggal export: ${exportDate}  |  Total kandidat: ${filteredCandidates.length}`;
-    subCell.font = { size: 10, color: { argb: "FF64748B" } };
-    subCell.alignment = { vertical: "middle", horizontal: "left" };
-
-    const headerRow = sheet.getRow(4);
-    columns.forEach((c, i) => {
-      const cell = headerRow.getCell(i + 1);
-      cell.value = c.header;
-      cell.font = { bold: true, size: 10, color: { argb: "FFFFFFFF" } };
-      cell.fill = fill("FF4338CA");
-      cell.alignment = {
-        vertical: "middle",
-        horizontal: "center",
-        wrapText: true,
-      };
-      cell.border = border;
-    });
-    headerRow.height = 32;
-
-    filteredCandidates.forEach((cand, index) => {
+    const rows = filteredCandidates.map((cand, index) => {
       const sessions = cand.candidate_sessions || [];
       const overallStatus = getCandidateOverallStatus(sessions);
       const totalSwitches = sessions.reduce(
@@ -474,133 +375,158 @@ export default function CandidateManagementPage() {
         0,
       );
 
-      const statusText =
-        overallStatus === "completed"
-          ? "Selesai Semua Modul"
-          : overallStatus === "in_progress"
-            ? "Sedang Mengerjakan"
-            : "Diundang";
+      const moduleScores = sessions
+        .map((s) => {
+          const title = s.test_packages?.title || "Modul Tes";
+          const score =
+            s.status === "completed"
+              ? s.total_score !== null
+                ? `${s.total_score}%`
+                : "Tuntas"
+              : "Belum Selesai";
+          return `${title}: ${score}`;
+        })
+        .join(" | ");
 
-      const row = sheet.addRow([]);
-
-      const setCell = (col: number, value: any, numFmt?: string) => {
-        const cell = row.getCell(col);
-        cell.value = value;
-        if (numFmt) cell.numFmt = numFmt;
-        return cell;
-      };
-
-      setCell(1, index + 1);
-      setCell(2, cand.full_name);
-      setCell(3, cand.email);
-      setCell(4, cand.phone_number || "-", "@");
-      setCell(5, cand.target_position);
-
-      const statusCell = setCell(6, statusText);
-      statusCell.font = {
-        bold: true,
-        size: 10,
-        color: {
-          argb:
-            overallStatus === "completed"
-              ? "FF047857"
-              : overallStatus === "in_progress"
-                ? "FFB45309"
-                : "FF475569",
-        },
-      };
-      statusCell.fill = fill(
-        overallStatus === "completed"
-          ? "FFECFDF5"
-          : overallStatus === "in_progress"
-            ? "FFFFFBEB"
-            : "FFF1F5F9",
+      const discSession = sessions.find(
+        (s) =>
+          s.test_packages?.category === "Kepribadian" ||
+          s.result_summary?.type === "disc",
       );
+      const discType = discSession?.result_summary?.dominant_trait
+        ? `Tipe ${discSession.result_summary.dominant_trait}`
+        : "-";
 
-      packages.forEach((pkg, i) => {
-        const col = 7 + i;
-        const sess = sessions.find((s) => s.test_packages?.id === pkg.id);
-        const isDone = sess?.status === "completed";
+      let statusText = "Diundang";
+      if (overallStatus === "completed") statusText = "Selesai Semua Modul";
+      else if (overallStatus === "in_progress")
+        statusText = "Sedang Mengerjakan";
 
-        if (!sess || !isDone) {
-          const c = setCell(col, "Belum Selesai");
-          c.font = { italic: true, size: 10, color: { argb: "FF94A3B8" } };
-        } else if (pkg.category === "Kepribadian") {
-          const trait = sess.result_summary?.dominant_trait;
-          const c = setCell(col, trait ? `Tipe ${trait}` : "Selesai");
-          c.font = { bold: true, size: 10, color: { argb: "FF4338CA" } };
-        } else if (sess.total_score !== null) {
-          const score = sess.total_score;
-          const c = setCell(col, score / 100, "0%");
-          c.font = {
-            bold: true,
-            size: 10,
-            color: {
-              argb:
-                score >= 75
-                  ? "FF047857"
-                  : score >= 50
-                    ? "FFB45309"
-                    : "FFBE123C",
-            },
-          };
-        } else {
-          setCell(col, "Selesai");
-        }
+      const dateStr = new Date(cand.created_at).toLocaleDateString("id-ID", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
       });
 
-      const integCol = 7 + packages.length;
-      const integCell = setCell(integCol, totalSwitches, '0"x"');
-      integCell.font = {
-        bold: true,
-        size: 10,
-        color: {
-          argb:
-            totalSwitches === 0
-              ? "FF047857"
-              : totalSwitches >= 3
-                ? "FFBE123C"
-                : "FFB45309",
-        },
-      };
-      integCell.fill = fill(
-        totalSwitches === 0
-          ? "FFECFDF5"
-          : totalSwitches >= 3
-            ? "FFFFF1F2"
-            : "FFFFFBEB",
-      );
-
-      setCell(integCol + 1, new Date(cand.created_at), "dd mmm yyyy");
-
-      for (let c = 1; c <= lastCol; c++) {
-        const cell = row.getCell(c);
-        cell.border = border;
-        cell.alignment = {
-          vertical: "middle",
-          horizontal: c >= 2 && c <= 5 ? "left" : "center",
-          wrapText: true,
-        };
-        if (!cell.fill && index % 2 === 1) {
-          cell.fill = fill("FFF8FAFC");
-        }
-        if (!cell.font) {
-          cell.font = { size: 10, color: { argb: "FF0F172A" } };
-        }
-      }
-      row.height = 24;
+      return [
+        index + 1,
+        `"${cand.full_name.replace(/"/g, '""')}"`,
+        `"${cand.email.replace(/"/g, '""')}"`,
+        `"${(cand.phone_number || "-").replace(/"/g, '""')}"`,
+        `"${cand.target_position.replace(/"/g, '""')}"`,
+        `"${statusText}"`,
+        `"${moduleScores.replace(/"/g, '""')}"`,
+        `"${discType}"`,
+        `"${totalSwitches === 0 ? "Bersih (0x)" : `${totalSwitches}x Pindah Tab`}"`,
+        `"${dateStr}"`,
+      ].join(",");
     });
 
+    const csvContent = "\uFEFF" + [headers.join(","), ...rows].join("\r\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    const timestamp = new Date().toISOString().slice(0, 10);
+    link.href = url;
+    link.setAttribute("download", `Rekap_Pelamar_Psikotes_${timestamp}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportExcel = async () => {
+    if (filteredCandidates.length === 0) {
+      alert("Tidak ada data pelamar untuk diekspor.");
+      return;
+    }
+
+    const ExcelJS = (await import("exceljs")).default;
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Rekap Pelamar", {
+      views: [{ state: "frozen", xSplit: 2, ySplit: 1 }],
+    });
+    const columns = [
+      { header: "No", key: "index", width: 6 },
+      { header: "Nama Kandidat", key: "name", width: 26 },
+      { header: "Email", key: "email", width: 30 },
+      { header: "No. Telepon", key: "phone", width: 18 },
+      { header: "Posisi Dilamar", key: "position", width: 24 },
+      { header: "Status Asesmen", key: "status", width: 22 },
+      ...packages.map((pkg, index) => ({
+        header: pkg.title,
+        key: `package_${index}`,
+        width: 24,
+      })),
+      { header: "Pindah Tab", key: "tabSwitches", width: 16 },
+      { header: "Tanggal Registrasi", key: "createdAt", width: 18 },
+    ];
+    sheet.columns = columns;
+
+    filteredCandidates.forEach((candidate, index) => {
+      const sessions = candidate.candidate_sessions || [];
+      const status = getCandidateOverallStatus(sessions);
+      const statusText =
+        status === "completed"
+          ? "Selesai Semua Modul"
+          : status === "in_progress"
+            ? "Sedang Mengerjakan"
+            : status === "expired"
+              ? "Kadaluarsa"
+              : "Diundang";
+
+      const moduleResults = packages.map((pkg) => {
+        const session = sessions.find(
+          (item) => item.test_packages?.id === pkg.id,
+        );
+        if (!session || session.status !== "completed") return "Belum Selesai";
+        if (pkg.category === "Kepribadian") {
+          return session.result_summary?.dominant_trait
+            ? `Tipe ${session.result_summary.dominant_trait}`
+            : "Selesai";
+        }
+        return session.total_score !== null
+          ? `${session.total_score}%`
+          : "Selesai";
+      });
+
+      sheet.addRow([
+        index + 1,
+        candidate.full_name,
+        candidate.email,
+        candidate.phone_number || "-",
+        candidate.target_position,
+        statusText,
+        ...moduleResults,
+        sessions.reduce(
+          (total, session) => total + (session.tab_switch_count || 0),
+          0,
+        ),
+        new Date(candidate.created_at),
+      ]);
+    });
+
+    const header = sheet.getRow(1);
+    header.height = 28;
+    header.eachCell((cell) => {
+      cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
+      cell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FF4338CA" },
+      };
+      cell.alignment = {
+        vertical: "middle",
+        horizontal: "center",
+        wrapText: true,
+      };
+    });
     sheet.autoFilter = {
-      from: { row: 4, column: 1 },
-      to: { row: 4, column: lastCol },
+      from: { row: 1, column: 1 },
+      to: { row: 1, column: columns.length },
     };
-    sheet.pageSetup = {
-      orientation: "landscape",
-      fitToPage: true,
-      fitToWidth: 1,
-      fitToHeight: 0,
-    };
+    sheet.getColumn(columns.length).numFmt = "dd mmm yyyy";
 
     const buffer = await workbook.xlsx.writeBuffer();
     const blob = new Blob([buffer], {
@@ -608,9 +534,8 @@ export default function CandidateManagementPage() {
     });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    const timestamp = new Date().toISOString().slice(0, 10);
     link.href = url;
-    link.download = `Rekap_Pelamar_Psikotes_${timestamp}.xlsx`;
+    link.download = `Rekap_Pelamar_Psikotes_${new Date().toISOString().slice(0, 10)}.xlsx`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -623,11 +548,7 @@ export default function CandidateManagementPage() {
 
   const handleSendWhatsApp = (cand: CandidateItem) => {
     if (!cand.phone_number) {
-      showNotice(
-        "warning",
-        "Nomor tidak tersedia",
-        "Kandidat ini belum memiliki nomor telepon/WhatsApp.",
-      );
+      alert("Kandidat ini belum memiliki nomor telepon/WhatsApp.");
       return;
     }
 
@@ -637,7 +558,7 @@ export default function CandidateManagementPage() {
     }
 
     const origin = typeof window !== "undefined" ? window.location.origin : "";
-    const examUrl = `${origin}/exam/${cand.access_token}`;
+    // const examUrl = `${origin}/exam/${cand.access_token}`
 
     const firstSession = cand.candidate_sessions?.[0];
     const expiryText = firstSession?.expires_at
@@ -650,22 +571,7 @@ export default function CandidateManagementPage() {
         }) + " WIB"
       : "3 hari sejak pesan ini diterima";
 
-    const message = `Halo *${cand.full_name}*,
-Selamat! Lamaran Anda untuk posisi *${cand.target_position}* di perusahaan kami telah memasuki tahap Asesmen Psikotes Online.
-Silakan akses lembar ujian Anda melalui tautan resmi berikut:
-👉 ${examUrl}
-
-📌 *Petunjuk & Tata Tertib Ujian:*
-1. Gunakan perangkat laptop/PC dengan koneksi internet yang stabil.
-2. Dilarang berpindah tab/jendela selama ujian (sistem dilengkapi deteksi anti-cheat otomatis).
-3. Kerjakan di ruangan yang tenang dan kondusif.
-
-*Batas Pengerjaan:* Berlaku s/d ${expiryText}
-Semoga berhasil dalam proses asesmen ini!
-
-Salam hangat,
-*Tim Rekrutmen & HR*`;
-
+    const message = formatWhatsAppInvitation(cand, origin, expiryText);
     window.open(
       `https://wa.me/${cleanedPhone}?text=${encodeURIComponent(message)}`,
       "_blank",
@@ -674,26 +580,22 @@ Salam hangat,
 
   const handleSendEmail = (cand: CandidateItem) => {
     const origin = typeof window !== "undefined" ? window.location.origin : "";
-    const examUrl = `${origin}/exam/${cand.access_token}`;
-    const subject = `[Undangan Asesmen Psikotes Online] - ${cand.target_position} - ${cand.full_name}`;
-    const body = `Yth. ${cand.full_name},
+    const firstSession = cand.candidate_sessions?.[0];
+    const expiryText = firstSession?.expires_at
+      ? new Date(firstSession.expires_at).toLocaleDateString("id-ID", {
+          day: "numeric",
+          month: "long",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        }) + " WIB"
+      : "3 hari sejak pesan ini diterima";
 
-Terima kasih atas ketertarikan Anda melamar untuk posisi ${cand.target_position} di perusahaan kami.
-Kami mengundang Anda untuk mengikuti tahapan Asesmen Psikotes Online melalui tautan resmi khusus Anda di bawah ini:
-${examUrl}
+    const { subject, body } = formatEmailInvitation(cand, origin, expiryText);
+    // tab baru gmail
+    const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(cand.email)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 
-Petunjuk Pengerjaan:
-1. Pastikan Anda menggunakan perangkat laptop/komputer dengan browser versi terbaru.
-2. Selama ujian berlangsung, mohon tidak berpindah tab atau meminimalkan jendela karena aktivitas tersebut tercatat otomatis oleh sistem integritas kami.
-3. Seluruh jawaban Anda tersimpan secara otomatis (auto-save).
-
-Apabila Anda mengalami kendala teknis saat mengakses tautan ujian, silakan membalas email ini.
-Semoga sukses dalam proses asesmen.
-
-Hormat kami,
-Tim Rekrutmen & HR`;
-
-    window.location.href = `mailto:${cand.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    window.open(gmailUrl, "_blank");
   };
 
   // =====================================================
@@ -711,29 +613,7 @@ Tim Rekrutmen & HR`;
         setCopiedToken(null);
       }, 2500);
     } catch {
-      showNotice(
-        "error",
-        "Gagal menyalin tautan",
-        "Browser tidak mengizinkan penyalinan otomatis. Silakan salin tautan secara manual.",
-      );
-    }
-  };
-
-  const handleCopyNewLink = async () => {
-    if (!newlyCreatedLink) return;
-
-    try {
-      await navigator.clipboard.writeText(
-        `${window.location.origin}${newlyCreatedLink}`,
-      );
-      setNewLinkCopied(true);
-      setTimeout(() => setNewLinkCopied(false), 2500);
-    } catch {
-      showNotice(
-        "error",
-        "Gagal menyalin tautan",
-        "Browser tidak mengizinkan penyalinan otomatis. Silakan salin tautan secara manual.",
-      );
+      alert("Gagal menyalin tautan.");
     }
   };
 
@@ -750,14 +630,31 @@ Tim Rekrutmen & HR`;
 
     const total = sessions.length;
     const completed = sessions.filter((s) => s.status === "completed").length;
-    const inProgress = sessions.filter(
-      (s) => s.status === "in_progress",
-    ).length;
 
     if (completed === total) {
       return "completed";
     }
 
+    const now = new Date();
+    const isExpired = sessions.some((s) => {
+      if (s.status === "expired") return true;
+      if (
+        s.expires_at &&
+        new Date(s.expires_at) < now &&
+        s.status !== "completed"
+      ) {
+        return true;
+      }
+      return false;
+    });
+
+    if (isExpired) {
+      return "expired";
+    }
+
+    const inProgress = sessions.filter(
+      (s) => s.status === "in_progress",
+    ).length;
     if (inProgress > 0 || completed > 0) {
       return "in_progress";
     }
@@ -832,6 +729,9 @@ Tim Rekrutmen & HR`;
   // =====================================================
   // FILTER TABS
   // =====================================================
+  const expiredCount = candidates.filter(
+    (c) => getCandidateOverallStatus(c.candidate_sessions) === "expired",
+  ).length;
 
   const filterTabs = [
     {
@@ -854,6 +754,11 @@ Tim Rekrutmen & HR`;
       value: "completed",
       count: completedCount,
     },
+    {
+      label: "Kadaluarsa",
+      value: "expired",
+      count: expiredCount,
+    },
   ] as const;
 
   // =====================================================
@@ -866,15 +771,23 @@ Tim Rekrutmen & HR`;
     const matchesSearch =
       cand.full_name.toLowerCase().includes(search) ||
       cand.email.toLowerCase().includes(search) ||
-      cand.target_position.toLowerCase().includes(search);
+      (cand.target_position || "").toLowerCase().includes(search);
+
+    // filter posisi
+    const matchesPosition =
+      positionFilter === "all" ||
+      (cand.target_position || "").trim().toLowerCase() ===
+        positionFilter.trim().toLowerCase();
 
     const overallStatus = getCandidateOverallStatus(cand.candidate_sessions);
+    const matchesStatus =
+      statusFilter === "all" || overallStatus === statusFilter;
 
-    if (statusFilter === "all") {
-      return matchesSearch;
-    }
+    // if (statusFilter === 'all') {
+    //     return matchesSearch
+    // }
 
-    return matchesSearch && overallStatus === statusFilter;
+    return matchesSearch && matchesPosition && matchesStatus;
   });
 
   // =====================================================
@@ -915,25 +828,89 @@ Tim Rekrutmen & HR`;
     ? getPresetForPosition(currentSelectedPos, allPositionPresets || undefined)
     : null;
 
-  // Gaya dialog notifikasi berdasarkan tipe
-  const noticeStyle = {
-    success: {
-      iconBg: "bg-emerald-50",
-      button: "bg-emerald-600 hover:bg-emerald-700",
-    },
-    error: {
-      iconBg: "bg-rose-50",
-      button: "bg-rose-600 hover:bg-rose-700",
-    },
-    warning: {
-      iconBg: "bg-amber-50",
-      button: "bg-amber-600 hover:bg-amber-700",
-    },
-    info: {
-      iconBg: "bg-indigo-50",
-      button: "bg-indigo-600 hover:bg-indigo-700",
-    },
-  }[notice.type];
+  const isAllSelected =
+    filteredCandidates.length > 0 &&
+    filteredCandidates.every((c) => selectedIds.includes(c.id));
+
+  const handleToggleSelectAll = () => {
+    if (isAllSelected) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(filteredCandidates.map((c) => c.id));
+    }
+  };
+
+  const handleToggleSelect = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id],
+    );
+  };
+
+  // bulk hapus kandidat
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    if (
+      !confirm(
+        `Apakah Anda yakin ingin menghapus ${selectedIds.length} data kandidat terpilih? Seluruh hasil ujian juga akan terhapus.`,
+      )
+    )
+      return;
+
+    setBulkLoading(true);
+    try {
+      const res = await fetch("/api/candidates/bulk", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: selectedIds }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        alert(json.message);
+        setSelectedIds([]);
+        fetchCandidates();
+      } else {
+        alert(json.error || "Gagal menghapus kandidat.");
+      }
+    } catch (e) {
+      console.error(e);
+      alert("Terjadi kesalahan jaringan saat menghapus kandidat.");
+    } finally {
+      setBulkLoading(false);
+    }
+  };
+
+  // aksi masal: perpanjang token
+  const handleBulkExtendToken = async () => {
+    if (selectedIds.length === 0) return;
+    if (
+      !confirm(
+        `Perpanjang masa aktif token (+3 hari) untuk ${selectedIds.length} kandidat terpilih?`,
+      )
+    )
+      return;
+
+    setBulkLoading(true);
+    try {
+      const res = await fetch("/api/candidates/bulk", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: selectedIds, extend_days: 3 }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        alert(json.message);
+        setSelectedIds([]);
+        fetchCandidates();
+      } else {
+        alert(json.error || "Gagal memperpanjang token.");
+      }
+    } catch (e) {
+      console.error(e);
+      alert("Terjadi kesalahan jaringan saat memperpanjang token.");
+    } finally {
+      setBulkLoading(false);
+    }
+  };
 
   // =====================================================
   // RENDER
@@ -959,7 +936,6 @@ Tim Rekrutmen & HR`;
 
         {/* Tombol Aksi Header: Export, Import, dan Undang */}
         <div className="flex items-center gap-3 flex-wrap">
-          {/* Tombol Export Excel */}
           <Button
             type="button"
             variant="outline"
@@ -969,6 +945,9 @@ Tim Rekrutmen & HR`;
             <Download className="w-4 h-4 text-emerald-600" />
             <span>Export Excel</span>
           </Button>
+
+          {/* Tombol Pengaturan Template Undangan */}
+          <ModalInvitationTemplate />
 
           {/* Tombol Import CSV/Excel Massal */}
           <ModalImportCandidates onSuccess={fetchCandidates} />
@@ -982,7 +961,6 @@ Tim Rekrutmen & HR`;
                 loadPositionPresets();
               } else {
                 setNewlyCreatedLink(null);
-                setNewLinkCopied(false);
                 setIsCustomPosition(false);
                 setCustomPositionName("");
               }
@@ -995,23 +973,25 @@ Tim Rekrutmen & HR`;
               </Button>
             </DialogTrigger>
 
-            <DialogContent className="sm:max-w-md w-[calc(100%-2rem)] bg-white rounded-2xl max-h-[90vh] overflow-hidden flex flex-col gap-0 p-0">
-              <DialogHeader className="shrink-0 px-6 pt-6 pb-4 border-b border-slate-100">
+            <DialogContent className="sm:max-w-md bg-white rounded-2xl max-h-[92vh] overflow-y-auto">
+              <DialogHeader>
                 <DialogTitle className="text-xl font-bold text-slate-900">
                   Undang Kandidat Ujian
                 </DialogTitle>
+
                 <DialogDescription className="text-sm text-slate-500">
                   Lengkapi informasi kandidat untuk membuat tautan ujian unik.
                 </DialogDescription>
               </DialogHeader>
+
               {newlyCreatedLink ? (
-                <div className="px-6 py-5 space-y-5">
+                <div className="py-4 space-y-5">
                   <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center gap-3">
                     <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" />
 
                     <div>
                       <p className="font-semibold text-sm text-emerald-800">
-                        Kandidat berhasil didaftarkan!
+                        Kandidat berha sil didaftarkan!
                       </p>
 
                       <p className="text-xs text-emerald-700 mt-1">
@@ -1034,26 +1014,17 @@ Tim Rekrutmen & HR`;
 
                       <Button
                         type="button"
-                        onClick={handleCopyNewLink}
-                        className={`rounded-xl shrink-0 text-white ${
-                          newLinkCopied
-                            ? "bg-emerald-600 hover:bg-emerald-700"
-                            : "bg-indigo-600 hover:bg-indigo-700"
-                        }`}
+                        onClick={async () => {
+                          await navigator.clipboard.writeText(
+                            `${window.location.origin}${newlyCreatedLink}`,
+                          );
+                          alert("Tautan berhasil disalin!");
+                        }}
+                        className="bg-indigo-600 hover:bg-indigo-700 rounded-xl shrink-0"
                       >
-                        {newLinkCopied ? (
-                          <Check className="w-4 h-4" />
-                        ) : (
-                          <Copy className="w-4 h-4" />
-                        )}
+                        <Copy className="w-4 h-4" />
                       </Button>
                     </div>
-
-                    {newLinkCopied && (
-                      <p className="text-xs font-medium text-emerald-600">
-                        Tautan berhasil disalin.
-                      </p>
-                    )}
                   </div>
 
                   <Button
@@ -1069,446 +1040,306 @@ Tim Rekrutmen & HR`;
               ) : (
                 <form
                   onSubmit={handleRegisterCandidate}
-                  className="flex min-h-0 flex-1 flex-col overflow-hidden"
+                  className="space-y-4 py-2"
                 >
-                  <div
-                    className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5 space-y-4
-                      [&::-webkit-scrollbar]:w-1.5
-                      [&::-webkit-scrollbar-track]:bg-slate-50
-                      [&::-webkit-scrollbar-thumb]:rounded-full
-                      [&::-webkit-scrollbar-thumb]:bg-slate-300
-                      [&::-webkit-scrollbar-thumb:hover]:bg-slate-400"
-                  >
-                    <div className="space-y-1.5">
-                      <Label
-                        htmlFor="cand_name"
-                        className="text-xs font-semibold text-slate-700"
-                      >
-                        Nama Lengkap
-                      </Label>
+                  <div className="space-y-1.5">
+                    <Label
+                      htmlFor="cand_name"
+                      className="text-xs font-semibold text-slate-700"
+                    >
+                      Nama Lengkap
+                    </Label>
 
-                      <Input
-                        id="cand_name"
-                        required
-                        placeholder="Contoh: Dimas Pratama"
-                        value={formData.full_name}
-                        onChange={(e) =>
-                          setFormData({
-                            ...formData,
-                            full_name: e.target.value,
-                          })
-                        }
-                        className="rounded-xl"
-                      />
+                    <Input
+                      id="cand_name"
+                      required
+                      placeholder="Contoh: Dimas Pratama"
+                      value={formData.full_name}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          full_name: e.target.value,
+                        })
+                      }
+                      className="rounded-xl"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label
+                      htmlFor="cand_email"
+                      className="text-xs font-semibold text-slate-700"
+                    >
+                      Email Kandidat
+                    </Label>
+
+                    <Input
+                      id="cand_email"
+                      type="email"
+                      required
+                      placeholder="dimas@example.com"
+                      value={formData.email}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          email: e.target.value,
+                        })
+                      }
+                      className="rounded-xl"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label
+                      htmlFor="cand_phone"
+                      className="text-xs font-semibold text-slate-700"
+                    >
+                      Nomor WhatsApp / HP
+                      <span className="text-slate-400 font-normal ml-1">
+                        (Opsional)
+                      </span>
+                    </Label>
+
+                    <Input
+                      id="cand_phone"
+                      placeholder="08123456789"
+                      value={formData.phone_number}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          phone_number: e.target.value,
+                        })
+                      }
+                      className="rounded-xl"
+                    />
+                  </div>
+
+                  {/* POSISI PEKERJAAN (TERINTEGRASI STANDAR SPK) */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <Label
+                        htmlFor="cand_pos_select"
+                        className="text-xs font-semibold text-slate-700 flex items-center gap-1.5"
+                      >
+                        <Briefcase className="w-3.5 h-3.5 text-indigo-600" />
+                        Posisi Pekerjaan
+                      </Label>
+                      <Link
+                        href="/kriteria"
+                        target="_blank"
+                        className="text-[11px] text-indigo-600 hover:text-indigo-800 font-semibold hover:underline flex items-center gap-1"
+                        title="Buka menu Kriteria & Bobot SPK di tab baru"
+                      >
+                        <span>Standar SPK</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </Link>
                     </div>
 
-                    <div className="space-y-1.5">
-                      <Label
-                        htmlFor="cand_email"
-                        className="text-xs font-semibold text-slate-700"
-                      >
-                        Email Kandidat
-                      </Label>
-
-                      <Input
-                        id="cand_email"
-                        type="email"
-                        required
-                        placeholder="dimas@example.com"
-                        value={formData.email}
-                        onChange={(e) =>
+                    <select
+                      id="cand_pos_select"
+                      value={
+                        isCustomPosition
+                          ? "__custom__"
+                          : formData.target_position
+                      }
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === "__custom__") {
+                          setIsCustomPosition(true);
                           setFormData({
                             ...formData,
-                            email: e.target.value,
-                          })
+                            target_position: customPositionName,
+                          });
+                        } else {
+                          setIsCustomPosition(false);
+                          setFormData({ ...formData, target_position: val });
                         }
-                        className="rounded-xl"
-                      />
-                    </div>
+                      }}
+                      className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-xs"
+                    >
+                      <option value="" disabled>
+                        -- Pilih Posisi Pekerjaan --
+                      </option>
 
-                    <div className="space-y-1.5">
-                      <Label
-                        htmlFor="cand_phone"
-                        className="text-xs font-semibold text-slate-700"
-                      >
-                        Nomor WhatsApp / HP
-                        <span className="text-slate-400 font-normal ml-1">
-                          (Opsional)
-                        </span>
-                      </Label>
+                      {/* Grup: Posisi dengan Standar SPK Khusus */}
+                      {spkCustomPositions.length > 0 && (
+                        <optgroup label="✨ Standar SPK Khusus (Terkonfigurasi)">
+                          {spkCustomPositions.map((pos) => (
+                            <option key={`spk-${pos}`} value={pos}>
+                              {pos} (Standar Khusus)
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
 
-                      <Input
-                        id="cand_phone"
-                        placeholder="08123456789"
-                        value={formData.phone_number}
-                        onChange={(e) =>
-                          setFormData({
-                            ...formData,
-                            phone_number: e.target.value,
-                          })
-                        }
-                        className="rounded-xl"
-                      />
-                    </div>
+                      {/* Grup: Posisi dari Data Pelamar Lainnya */}
+                      {otherPositions.length > 0 && (
+                        <optgroup label="📋 Posisi Terdaftar Lainnya (Standar Global)">
+                          {otherPositions.map((pos) => (
+                            <option key={`cand-${pos}`} value={pos}>
+                              {pos}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
 
-                    {/* POSISI PEKERJAAN (TERINTEGRASI STANDAR SPK) */}
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <Label
-                          htmlFor="cand_pos_select"
-                          className="text-xs font-semibold text-slate-700 flex items-center gap-1.5"
-                        >
-                          <Briefcase className="w-3.5 h-3.5 text-indigo-600" />
-                          Posisi Pekerjaan
-                        </Label>
-                        <Link
-                          href="/kriteria"
-                          target="_blank"
-                          className="text-[11px] text-indigo-600 hover:text-indigo-800 font-semibold hover:underline flex items-center gap-1"
-                          title="Buka menu Kriteria & Bobot SPK di tab baru"
-                        >
-                          <span>Standar SPK</span>
-                          <ExternalLink className="w-3 h-3" />
-                        </Link>
-                      </div>
+                      {/* Saran Posisi Awal */}
+                      {suggestionPositions.length > 0 && (
+                        <optgroup label="💡 Saran Posisi">
+                          {suggestionPositions.map((pos) => (
+                            <option key={`sug-${pos}`} value={pos}>
+                              {pos}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
 
-                      <div className="relative">
-                        <button
-                          type="button"
-                          id="cand_pos_select"
-                          onClick={() =>
-                            setIsPositionDropdownOpen(!isPositionDropdownOpen)
-                          }
-                          className={`w-full h-11 px-4 flex items-center justify-between rounded-xl border bg-white text-sm transition-all ${
-                            isPositionDropdownOpen
-                              ? "border-indigo-500 ring-4 ring-indigo-100"
-                              : "border-slate-200 hover:border-indigo-300"
-                          }`}
-                        >
-                          <span
-                            className={
-                              currentSelectedPos
-                                ? "text-slate-800 font-medium"
-                                : "text-slate-400"
-                            }
-                          >
-                            {currentSelectedPos ||
-                              "-- Pilih Posisi Pekerjaan --"}
-                          </span>
-                          <ChevronDown
-                            size={18}
-                            className={`text-slate-500 transition-transform ${isPositionDropdownOpen ? "rotate-180" : ""}`}
-                          />
-                        </button>
+                      {/* Opsi Baru */}
+                      <optgroup label="+ Opsi Baru">
+                        <option value="__custom__">
+                          + Tambah Posisi Baru / Ketik Manual...
+                        </option>
+                      </optgroup>
+                    </select>
 
-                        {isPositionDropdownOpen && (
-                          <>
-                            <div
-                              className="fixed inset-0 z-40"
-                              onClick={() => setIsPositionDropdownOpen(false)}
-                            />
-
-                            <div className="absolute left-0 right-0 top-full mt-2 z-50 max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl shadow-slate-200/70">
-                              {spkCustomPositions.length > 0 && (
-                                <div className="mb-2">
-                                  <p className="px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-indigo-500">
-                                    ✨ Standar SPK Khusus
-                                  </p>
-                                  {spkCustomPositions.map((pos) => (
-                                    <button
-                                      type="button"
-                                      key={`spk-${pos}`}
-                                      onClick={() => {
-                                        setIsCustomPosition(false);
-                                        setCustomPositionName("");
-                                        setFormData({
-                                          ...formData,
-                                          target_position: pos,
-                                        });
-                                        setIsPositionDropdownOpen(false);
-                                      }}
-                                      className={`w-full flex items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm transition-all duration-200 cursor-pointer ${
-                                        currentSelectedPos === pos
-                                          ? "bg-indigo-100 text-indigo-700 font-semibold"
-                                          : "text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 hover:pl-4"
-                                      }`}
-                                    >
-                                      {pos}
-                                      {currentSelectedPos === pos && (
-                                        <Check size={16} />
-                                      )}
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-
-                              {otherPositions.length > 0 && (
-                                <div className="mb-2">
-                                  <p className="px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                                    📋 Posisi Terdaftar Lainnya
-                                  </p>
-                                  {otherPositions.map((pos) => (
-                                    <button
-                                      type="button"
-                                      key={`cand-${pos}`}
-                                      onClick={() => {
-                                        setIsCustomPosition(false);
-                                        setCustomPositionName("");
-                                        setFormData({
-                                          ...formData,
-                                          target_position: pos,
-                                        });
-                                        setIsPositionDropdownOpen(false);
-                                      }}
-                                      className={`w-full flex items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm transition-all duration-200 cursor-pointer ${
-                                        currentSelectedPos === pos
-                                          ? "bg-indigo-100 text-indigo-700 font-semibold"
-                                          : "text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 hover:pl-4"
-                                      }`}
-                                    >
-                                      {pos}
-                                      {currentSelectedPos === pos && (
-                                        <Check size={16} />
-                                      )}
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-
-                              {suggestionPositions.length > 0 && (
-                                <div className="mb-2">
-                                  <p className="px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                                    💡 Saran Posisi
-                                  </p>
-                                  {suggestionPositions.map((pos) => (
-                                    <button
-                                      type="button"
-                                      key={`sug-${pos}`}
-                                      onClick={() => {
-                                        setIsCustomPosition(false);
-                                        setCustomPositionName("");
-                                        setFormData({
-                                          ...formData,
-                                          target_position: pos,
-                                        });
-                                        setIsPositionDropdownOpen(false);
-                                      }}
-                                      className="w-full rounded-lg px-3 py-2.5 text-left text-sm text-slate-700 transition-all duration-200 hover:bg-indigo-50 hover:text-indigo-700 hover:pl-4"
-                                    >
-                                      {pos}
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-
-                              <div className="border-t border-slate-100 pt-2">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setIsCustomPosition(true);
-                                    setFormData({
-                                      ...formData,
-                                      target_position: customPositionName,
-                                    });
-                                    setIsPositionDropdownOpen(false);
-                                  }}
-                                  className="w-full flex items-center gap-2 rounded-lg px-3 py-3 text-left text-sm font-semibold text-indigo-600 hover:bg-indigo-50"
-                                >
-                                  <span className="text-lg">＋</span>
-                                  Tambah Posisi Baru / Ketik Manual
-                                </button>
-                              </div>
-                            </div>
-                          </>
-                        )}
-                      </div>
-
-                      {/* Input jika admin memilih Ketik Manual */}
-                      {isCustomPosition && (
-                        <div className="mt-2 space-y-1.5 p-2.5 bg-indigo-50/60 border border-indigo-100 rounded-xl">
-                          <div className="flex items-center justify-between text-[11px] font-semibold text-indigo-900">
-                            <span>Nama Posisi Jabatan Baru:</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setIsCustomPosition(false);
-                                setCustomPositionName("");
-                                setFormData({
-                                  ...formData,
-                                  target_position: "",
-                                });
-                              }}
-                              className="text-slate-400 hover:text-slate-600 text-[10px]"
-                            >
-                              Batal
-                            </button>
-                          </div>
-                          <Input
-                            id="cand_pos_custom"
-                            required={isCustomPosition}
-                            placeholder="Contoh: Mobile Flutter Developer"
-                            value={customPositionName}
-                            onChange={(e) => {
-                              setCustomPositionName(e.target.value);
-                              setFormData({
-                                ...formData,
-                                target_position: e.target.value,
-                              });
+                    {/* Input jika admin memilih Ketik Manual */}
+                    {isCustomPosition && (
+                      <div className="mt-2 space-y-1.5 p-2.5 bg-indigo-50/60 border border-indigo-100 rounded-xl">
+                        <div className="flex items-center justify-between text-[11px] font-semibold text-indigo-900">
+                          <span>Nama Posisi Jabatan Baru:</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsCustomPosition(false);
+                              setCustomPositionName("");
+                              setFormData({ ...formData, target_position: "" });
                             }}
-                            className="rounded-lg text-xs h-9 bg-white border-indigo-200 focus:ring-indigo-500"
-                            autoFocus
-                          />
-                          <p className="text-[10px] text-slate-500 flex items-center gap-1">
-                            <Info className="w-3 h-3 text-amber-500 shrink-0" />
-                            Posisi ini akan dievaluasi dengan{" "}
-                            <strong>Standar Global</strong> hingga Anda mengatur
-                            bobotnya di Kriteria SPK.
-                          </p>
-                        </div>
-                      )}
-
-                      {/* Indikator Status SPK */}
-                      {!isCustomPosition && formData.target_position && (
-                        <div className="pt-0.5">
-                          {activePositionPreset?.isCustom ? (
-                            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
-                              <Sparkles className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                              <span>
-                                Tersinkronisasi ke{" "}
-                                <strong>
-                                  {" "}
-                                  Standar SPK: {activePositionPreset.presetName}
-                                </strong>
-                              </span>
-                            </div>
-                          ) : (
-                            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200">
-                              <Info className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                              <span>
-                                Menggunakan{" "}
-                                <strong>
-                                  {" "}
-                                  Standar Penilaian Global (Default)
-                                </strong>
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* MASA BERLAKU TAUTAN UJIAN */}
-                    <div className="space-y-1.5">
-                      <Label
-                        htmlFor="expiry"
-                        className="text-xs font-semibold text-slate-700"
-                      >
-                        Masa Berlaku Tautan Ujian
-                      </Label>
-
-                      <div className="relative">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setIsExpiryDropdownOpen(!isExpiryDropdownOpen)
-                          }
-                          className={`w-full h-12 px-4 flex items-center justify-between rounded-xl border bg-white text-sm transition-all ${
-                            isExpiryDropdownOpen
-                              ? "border-indigo-500 ring-4 ring-indigo-100"
-                              : "border-slate-200 hover:border-indigo-300"
-                          }`}
-                        >
-                          <span className="font-medium text-slate-700">
-                            {formData.expiry_days} Hari
-                          </span>
-                          <ChevronDown
-                            size={18}
-                            className={`text-slate-500 transition-transform ${
-                              isExpiryDropdownOpen ? "rotate-180" : ""
-                            }`}
-                          />
-                        </button>
-
-                        {isExpiryDropdownOpen && (
-                          <>
-                            <div
-                              className="fixed inset-0 z-40"
-                              onClick={() => setIsExpiryDropdownOpen(false)}
-                            />
-
-                            <div className="absolute left-0 right-0 bottom-full mb-2 z-50 rounded-xl border border-slate-200 bg-white p-2 shadow-xl shadow-slate-200/70">
-                              {["1", "3", "5", "7"].map((day) => (
-                                <button
-                                  type="button"
-                                  key={day}
-                                  onClick={() => {
-                                    setFormData({
-                                      ...formData,
-                                      expiry_days: day,
-                                    });
-                                    setIsExpiryDropdownOpen(false);
-                                  }}
-                                  className={`w-full flex items-center justify-between rounded-lg px-3 py-3 text-sm transition-all duration-200 ${
-                                    formData.expiry_days === day
-                                      ? "bg-indigo-100 text-indigo-700 font-semibold"
-                                      : "text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 hover:pl-4"
-                                  }`}
-                                >
-                                  {day} Hari
-                                  {formData.expiry_days === day && (
-                                    <Check size={16} />
-                                  )}
-                                </button>
-                              ))}
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* INFORMASI PAKET TES */}
-                    <div className="p-4 bg-indigo-50/70 border border-indigo-100 rounded-xl space-y-3">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <Layers className="w-4 h-4 text-indigo-600" />
-                          <span className="text-sm font-bold text-slate-800">
-                            Rangkaian Tes
-                          </span>
-                        </div>
-
-                        <span className="text-xs font-semibold text-indigo-600 bg-white px-2.5 py-1 rounded-lg border border-indigo-200">
-                          {totalDuration} Menit
-                        </span>
-                      </div>
-
-                      <div className="space-y-2">
-                        {packages.map((pkg) => (
-                          <div
-                            key={pkg.id}
-                            className="flex items-center justify-between gap-2 text-xs"
+                            className="text-slate-400 hover:text-slate-600 text-[10px]"
                           >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                              <span className="text-slate-600 truncate">
-                                {pkg.title}
-                              </span>
-                            </div>
+                            Batal
+                          </button>
+                        </div>
+                        <Input
+                          id="cand_pos_custom"
+                          required={isCustomPosition}
+                          placeholder="Contoh: Mobile Flutter Developer"
+                          value={customPositionName}
+                          onChange={(e) => {
+                            setCustomPositionName(e.target.value);
+                            setFormData({
+                              ...formData,
+                              target_position: e.target.value,
+                            });
+                          }}
+                          className="rounded-lg text-xs h-9 bg-white border-indigo-200 focus:ring-indigo-500"
+                          autoFocus
+                        />
+                        <p className="text-[10px] text-slate-500 flex items-center gap-1">
+                          <Info className="w-3 h-3 text-amber-500 shrink-0" />
+                          Posisi ini akan dievaluasi dengan{" "}
+                          <strong>Standar Global</strong> hingga Anda mengatur
+                          bobotnya di Kriteria SPK.
+                        </p>
+                      </div>
+                    )}
 
-                            <span className="text-slate-400 shrink-0 font-medium">
-                              {pkg.duration_minutes} menit
+                    {/* Indikator Status SPK */}
+                    {!isCustomPosition && formData.target_position && (
+                      <div className="pt-0.5">
+                        {activePositionPreset?.isCustom ? (
+                          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
+                            <Sparkles className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                            <span>
+                              Tersinkronisasi ke{" "}
+                              <strong>
+                                Standar SPK: {activePositionPreset.presetName}
+                              </strong>
                             </span>
                           </div>
-                        ))}
-
-                        {packages.length === 0 && (
-                          <p className="text-xs text-slate-500">
-                            Belum ada paket tes tersedia.
-                          </p>
+                        ) : (
+                          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200">
+                            <Info className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                            <span>
+                              Menggunakan{" "}
+                              <strong>
+                                Standar Penilaian Global (Default)
+                              </strong>
+                            </span>
+                          </div>
                         )}
                       </div>
+                    )}
+                  </div>
+
+                  {/* MASA BERLAKU TAUTAN UJIAN */}
+                  <div className="space-y-1.5">
+                    <Label
+                      htmlFor="expiry"
+                      className="text-xs font-semibold text-slate-700"
+                    >
+                      Masa Berlaku Tautan Ujian
+                    </Label>
+                    <select
+                      id="expiry"
+                      value={formData.expiry_days}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          expiry_days: e.target.value,
+                        })
+                      }
+                      className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                      <option value="1">1 Hari</option>
+                      <option value="3">3 Hari</option>
+                      <option value="5">5 Hari</option>
+                      <option value="7">7 Hari</option>
+                    </select>
+                  </div>
+
+                  {/* INFORMASI PAKET TES */}
+                  <div className="p-4 bg-indigo-50/70 border border-indigo-100 rounded-xl space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <Layers className="w-4 h-4 text-indigo-600" />
+                        <span className="text-sm font-bold text-slate-800">
+                          Rangkaian Tes
+                        </span>
+                      </div>
+
+                      <span className="text-xs font-semibold text-indigo-600 bg-white px-2.5 py-1 rounded-lg border border-indigo-200">
+                        {totalDuration} Menit
+                      </span>
+                    </div>
+
+                    <div className="space-y-2">
+                      {packages.map((pkg) => (
+                        <div
+                          key={pkg.id}
+                          className="flex items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                            <span className="text-slate-600 truncate">
+                              {pkg.title}
+                            </span>
+                          </div>
+
+                          <span className="text-slate-400 shrink-0 font-medium">
+                            {pkg.duration_minutes} menit
+                          </span>
+                        </div>
+                      ))}
+
+                      {packages.length === 0 && (
+                        <p className="text-xs text-slate-500">
+                          Belum ada paket tes tersedia.
+                        </p>
+                      )}
                     </div>
                   </div>
-                  <div className="shrink-0 flex justify-end items-center gap-4 border-t border-slate-200 bg-white px-6 py-3">
+
+                  <DialogFooter className="pt-2">
                     <Button
                       type="button"
                       variant="outline"
@@ -1535,7 +1366,7 @@ Tim Rekrutmen & HR`;
                         </>
                       )}
                     </Button>
-                  </div>
+                  </DialogFooter>
                 </form>
               )}
             </DialogContent>
@@ -1658,26 +1489,50 @@ Tim Rekrutmen & HR`;
             </p>
           </div>
 
-          {/* SEARCH */}
-          <div className="relative w-full lg:w-80">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-
-            <Input
-              placeholder="Cari nama, email, atau posisi..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-10 pr-10 h-11 rounded-xl text-sm bg-slate-50 border-slate-200 focus:bg-white"
-            />
-
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery("")}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+          {/* SEARCH dan filter posisi*/}
+          <div className="flex items-center gap-3 w-full lg:w-auto flex-wrap sm:flex-nowrap">
+            {/* dropdown filter posisi */}
+            <div className="relative min-w-[190px] w-full sm:w-auto">
+              <select
+                value={positionFilter}
+                onChange={(e) => setPositionFilter(e.target.value)}
+                className="w-full h-11 px-3.5 pr-8 rounded-xl text-xs font-semibold bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 cursor-pointer transition-all"
               >
-                <X className="w-4 h-4" />
-              </button>
-            )}
+                <option value="all">Semua Posisi ({candidates.length})</option>
+                {existingCandidatePositions.map((pos) => {
+                  const count = candidates.filter(
+                    (c) => c.target_position === pos,
+                  ).length;
+                  return (
+                    <option key={pos} value={pos}>
+                      {pos} ({count})
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+
+            {/* Kotak pencairan */}
+            <div className="relative w-full lg:w-80">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+
+              <Input
+                placeholder="Cari nama, email, atau posisi..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="pl-10 pr-10 h-11 rounded-xl text-sm bg-slate-50 border-slate-200 focus:bg-white"
+              />
+
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
@@ -1756,9 +1611,64 @@ Tim Rekrutmen & HR`;
           </div>
         ) : (
           <div className="overflow-x-auto">
+            {/* bilah aksi masal (muncul jika ada yang dicentang) */}
+            {selectedIds.length > 0 && (
+              <div className="mx-6 mt-4 p-4 rounded-2xl bg-indigo-950 text-white flex flex-wrap items-center justify-between gap-3 shadow-lg shadow-indigo-950/20 border border-indigo-900 animate-in fade-in duration-200">
+                <div className="flex items-center gap-3">
+                  <span className="bg-indigo-600 text-white text-xs px-3 py-1 rounded-lg font-bold">
+                    {selectedIds.length} Kandidat Terpilih
+                  </span>
+                  <span className="text-xs text-indigo-200 hidden sm:inline">
+                    Aksi cepat serentak untuk kandidat yang Anda centang
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={handleBulkExtendToken}
+                    disabled={bulkLoading}
+                    className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs rounded-xl h-9 px-3.5 flex items-center gap-1.5 shadow-sm transition-all"
+                  >
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>Perpanjang Token (+3 Hari)</span>
+                  </Button>
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={handleBulkDelete}
+                    disabled={bulkLoading}
+                    className="bg-rose-600 hover:bg-rose-500 text-white text-xs rounded-xl h-9 px-3.5 flex items-center gap-1.5 shadow-sm transition-all"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Hapus Terpilih</span>
+                  </Button>
+
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIds([])}
+                    className="p-1.5 text-indigo-300 hover:text-white rounded-lg hover:bg-indigo-900 transition-colors ml-1"
+                    title="Batalkan Pilihan"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            )}
+
             <table className="w-full text-left border-collapse min-w-[1050px]">
               <thead>
                 <tr className="bg-indigo-50/80 border-y border-indigo-100">
+                  <th className="pl-6 pr-2 py-5 w-10 text-center">
+                    <input
+                      type="checkbox"
+                      checked={isAllSelected}
+                      onChange={handleToggleSelectAll}
+                      className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                    />
+                  </th>
                   <th className="px-6 py-5 text-left text-[11px] font-bold text-indigo-900 uppercase tracking-wider">
                     Kandidat
                   </th>
@@ -1774,7 +1684,7 @@ Tim Rekrutmen & HR`;
                   <th className="px-5 py-5 text-left text-[11px] font-bold text-indigo-900 uppercase tracking-wider">
                     Integritas
                   </th>
-                  <th className="px-6 py-5 text-center text-[11px] font-bold text-indigo-900 uppercase tracking-wider w-[180px]">
+                  <th className="px-6 py-5 text-right text-[11px] font-bold text-indigo-900 uppercase tracking-wider">
                     Aksi
                   </th>
                 </tr>
@@ -1798,6 +1708,14 @@ Tim Rekrutmen & HR`;
                       key={cand.id}
                       className="border-b border-slate-200 hover:bg-indigo-50/40 transition-colors group"
                     >
+                      <td className="pl-6 pr-2 py-5 text-center">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(cand.id)}
+                          onChange={() => handleToggleSelect(cand.id)}
+                          className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                        />
+                      </td>
                       {/* KANDIDAT */}
                       <td className="py-5 px-6">
                         <div className="flex items-center gap-3">
@@ -1857,7 +1775,9 @@ Tim Rekrutmen & HR`;
                                     ? "bg-emerald-500"
                                     : overallStatus === "in_progress"
                                       ? "bg-indigo-500"
-                                      : "bg-slate-300"
+                                      : overallStatus === "expired"
+                                        ? "bg-rose-400"
+                                        : "bg-slate-300"
                                 }
                               `}
                               style={{ width: `${progress}%` }}
@@ -1874,6 +1794,13 @@ Tim Rekrutmen & HR`;
                             {overallStatus === "in_progress" && (
                               <span className="text-[10px] font-semibold text-indigo-600">
                                 Sedang Berlangsung
+                              </span>
+                            )}
+
+                            {overallStatus === "expired" && (
+                              <span className="text-[10px] font-semibold text-rose-500 flex items-center gap-1">
+                                <Clock className="w-3 h-3" /> Waktu Habis /
+                                Kadaluarsa
                               </span>
                             )}
 
@@ -1946,15 +1873,15 @@ Tim Rekrutmen & HR`;
                       </td>
 
                       {/* AKSI */}
-                      <td className="py-5 px-6 min-w-[360px]">
-                        <div className="flex items-center justify-center gap-1.5">
-                          {/* Rapor Psikogram */}
+                      <td className="py-5 px-6 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {/* Tombol Rapor Psikogram */}
                           <ModalPsychogram candidate={cand} />
 
-                          {/* Review Lembar Jawaban */}
+                          {/* Tombol Review Lembar Jawaban */}
                           <ModalReviewAnswers candidate={cand} />
 
-                          {/* WhatsApp */}
+                          {/* Tombol WhatsApp */}
                           <button
                             type="button"
                             onClick={() => handleSendWhatsApp(cand)}
@@ -1964,7 +1891,7 @@ Tim Rekrutmen & HR`;
                             <MessageCircle className="w-4 h-4 text-emerald-600" />
                           </button>
 
-                          {/* Email */}
+                          {/* Tombol Email */}
                           <button
                             type="button"
                             onClick={() => handleSendEmail(cand)}
@@ -1979,11 +1906,16 @@ Tim Rekrutmen & HR`;
                             type="button"
                             onClick={() => handleCopyLink(cand.access_token)}
                             title="Salin Tautan Ujian"
-                            className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-all duration-200 ${
-                              copiedToken === cand.access_token
-                                ? "bg-emerald-50 border-emerald-200 text-emerald-600"
-                                : "bg-white border-slate-200 text-slate-500 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-600"
-                            }`}
+                            className={`
+                              w-9 h-9 rounded-xl border
+                              flex items-center justify-center
+                              transition-all duration-200
+                              ${
+                                copiedToken === cand.access_token
+                                  ? "bg-emerald-50 border-emerald-200 text-emerald-600"
+                                  : "bg-white border-slate-200 text-slate-500 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-600"
+                              }
+                            `}
                           >
                             {copiedToken === cand.access_token ? (
                               <Check className="w-4 h-4" />
@@ -2003,13 +1935,12 @@ Tim Rekrutmen & HR`;
                             <ExternalLink className="w-4 h-4" />
                           </a>
 
-                          {/* Reset Ujian */}
+                          {/* tempelkan tombol reset di sini */}
                           <button
                             type="button"
-                            onClick={() => {
-                              setSelectedResetCandidate(cand);
-                              setIsResetDialogOpen(true);
-                            }}
+                            onClick={() =>
+                              handleResetExam(cand.id, cand.full_name)
+                            }
                             title="Reset Ujian (Beri Kesempatan Ulang)"
                             className="w-9 h-9 rounded-xl border border-slate-200 bg-white text-slate-400 flex items-center justify-center hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 transition-all duration-200"
                           >
@@ -2019,7 +1950,9 @@ Tim Rekrutmen & HR`;
                           {/* Hapus Kandidat */}
                           <button
                             type="button"
-                            onClick={() => setDeleteTarget(cand)}
+                            onClick={() =>
+                              handleDeleteCandidate(cand.id, cand.full_name)
+                            }
                             title="Hapus Kandidat"
                             className="w-9 h-9 rounded-xl border border-slate-200 bg-white text-slate-400 flex items-center justify-center hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 transition-all duration-200"
                           >
@@ -2043,7 +1976,7 @@ Tim Rekrutmen & HR`;
               <span className="font-bold text-slate-700">
                 {filteredCandidates.length}
               </span>{" "}
-              kandidat{" "}
+              kandidat
             </p>
 
             <span className="text-[11px] text-slate-400">
@@ -2052,215 +1985,6 @@ Tim Rekrutmen & HR`;
           </div>
         )}
       </div>
-
-      {/* ============================================= */}
-      {/* MODAL KONFIRMASI RESET UJIAN */}
-      {/* ============================================= */}
-      <Dialog
-        open={isResetDialogOpen}
-        onOpenChange={(open) => {
-          if (!isResetting) {
-            setIsResetDialogOpen(open);
-            if (!open) setSelectedResetCandidate(null);
-          }
-        }}
-      >
-        <DialogContent className="sm:max-w-[380px] w-[calc(100%-2rem)] rounded-2xl bg-white p-5 gap-4">
-          <DialogHeader className="text-left space-y-2">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50">
-                <RotateCcw className="h-5 w-5 text-amber-600" />
-              </div>
-              <DialogTitle className="text-base font-bold text-slate-900">
-                Reset ujian kandidat?
-              </DialogTitle>
-            </div>
-            <DialogDescription className="text-sm leading-relaxed text-slate-500">
-              Progres ujian kandidat akan diatur ulang agar dapat mengerjakan
-              tes kembali.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3">
-            <p className="text-sm font-semibold text-slate-900">
-              {selectedResetCandidate?.full_name || "-"}
-            </p>
-            <p className="mt-0.5 text-xs text-slate-500">
-              {selectedResetCandidate?.email || "-"}
-            </p>
-            <div className="mt-2 flex items-center gap-1.5 text-xs text-slate-600">
-              <Briefcase className="h-3.5 w-3.5 text-indigo-500" />
-              {selectedResetCandidate?.target_position || "-"}
-            </div>
-          </div>
-
-          <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-3">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-            <p className="text-xs leading-relaxed text-amber-900">
-              Jawaban, skor, dan catatan anti-cheat akan dihapus. Status kembali
-              menjadi <strong>Diundang</strong> dan masa berlaku token
-              diperpanjang <strong>3 hari</strong>.
-            </p>
-          </div>
-
-          <DialogFooter className="flex flex-row justify-end gap-2 sm:justify-end">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isResetting}
-              onClick={() => {
-                setIsResetDialogOpen(false);
-                setSelectedResetCandidate(null);
-              }}
-              className="h-9 rounded-lg px-4"
-            >
-              Batal
-            </Button>
-            <Button
-              type="button"
-              disabled={isResetting || !selectedResetCandidate}
-              onClick={handleResetExam}
-              className="h-9 rounded-lg bg-amber-600 px-4 text-white hover:bg-amber-700"
-            >
-              {isResetting ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Memproses...
-                </>
-              ) : (
-                <>
-                  <RotateCcw className="mr-2 h-4 w-4" />
-                  Reset Ujian
-                </>
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* ============================================= */}
-      {/* MODAL KONFIRMASI HAPUS KANDIDAT */}
-      {/* ============================================= */}
-      <Dialog
-        open={!!deleteTarget}
-        onOpenChange={(open) => {
-          if (!isDeleting && !open) setDeleteTarget(null);
-        }}
-      >
-        <DialogContent className="sm:max-w-[380px] w-[calc(100%-2rem)] rounded-2xl bg-white p-5 gap-4">
-          <DialogHeader className="text-left space-y-2">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-50">
-                <Trash2 className="h-5 w-5 text-rose-600" />
-              </div>
-              <DialogTitle className="text-base font-bold text-slate-900">
-                Hapus kandidat?
-              </DialogTitle>
-            </div>
-            <DialogDescription className="text-sm leading-relaxed text-slate-500">
-              Kandidat beserta seluruh hasil ujiannya akan dihapus permanen.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3">
-            <p className="text-sm font-semibold text-slate-900">
-              {deleteTarget?.full_name || "-"}
-            </p>
-            <p className="mt-0.5 text-xs text-slate-500">
-              {deleteTarget?.email || "-"}
-            </p>
-            <div className="mt-2 flex items-center gap-1.5 text-xs text-slate-600">
-              <Briefcase className="h-3.5 w-3.5 text-indigo-500" />
-              {deleteTarget?.target_position || "-"}
-            </div>
-          </div>
-
-          <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50/70 px-3.5 py-3">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
-            <p className="text-xs leading-relaxed text-rose-900">
-              Tindakan ini <strong>tidak dapat dibatalkan</strong>. Jika
-              kandidat hanya perlu mengulang ujian, gunakan tombol Reset.
-            </p>
-          </div>
-
-          <DialogFooter className="flex flex-row justify-end gap-2 sm:justify-end">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isDeleting}
-              onClick={() => setDeleteTarget(null)}
-              className="h-9 rounded-lg px-4"
-            >
-              Batal
-            </Button>
-            <Button
-              type="button"
-              disabled={isDeleting || !deleteTarget}
-              onClick={handleConfirmDelete}
-              className="h-9 rounded-lg bg-rose-600 px-4 text-white hover:bg-rose-700"
-            >
-              {isDeleting ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Menghapus...
-                </>
-              ) : (
-                <>
-                  <Trash2 className="mr-2 h-4 w-4" />
-                  Hapus Kandidat
-                </>
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* ============================================= */}
-      {/* MODAL NOTIFIKASI (PENGGANTI ALERT BROWSER) */}
-      {/* ============================================= */}
-      <Dialog
-        open={notice.open}
-        onOpenChange={(open) => setNotice((prev) => ({ ...prev, open }))}
-      >
-        <DialogContent className="sm:max-w-[380px] w-[calc(100%-2rem)] rounded-2xl bg-white p-5 gap-4">
-          <DialogHeader className="text-left space-y-2">
-            <div className="flex items-center gap-3">
-              <div
-                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${noticeStyle.iconBg}`}
-              >
-                {notice.type === "success" && (
-                  <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-                )}
-                {notice.type === "error" && (
-                  <AlertTriangle className="h-5 w-5 text-rose-600" />
-                )}
-                {notice.type === "warning" && (
-                  <AlertTriangle className="h-5 w-5 text-amber-600" />
-                )}
-                {notice.type === "info" && (
-                  <Info className="h-5 w-5 text-indigo-600" />
-                )}
-              </div>
-              <DialogTitle className="text-base font-bold text-slate-900">
-                {notice.title}
-              </DialogTitle>
-            </div>
-            <DialogDescription className="text-sm leading-relaxed text-slate-500">
-              {notice.message}
-            </DialogDescription>
-          </DialogHeader>
-
-          <DialogFooter className="flex flex-row justify-end sm:justify-end">
-            <Button
-              type="button"
-              onClick={() => setNotice((prev) => ({ ...prev, open: false }))}
-              className={`h-9 rounded-lg px-5 text-white ${noticeStyle.button}`}
-            >
-              Mengerti
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }
