@@ -206,7 +206,11 @@ export function Sidebar({
 
       {/* Profil HR & Tombol Logout */}
       <div className="m-3 flex items-center justify-between rounded-xl border-t border-slate-800/80 bg-slate-900/60 p-3">
-        <div className="flex items-center gap-2.5 overflow-hidden">
+        <Link
+          href="/profile"
+          title="Pengaturan Profil & Akun"
+          className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden rounded-lg p-1 -m-1 transition-colors hover:bg-slate-800/60"
+        >
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-700 bg-slate-800 text-xs font-bold tracking-wider text-indigo-400">
             {getInitials(userProfile.full_name)}
           </div>
@@ -216,7 +220,7 @@ export function Sidebar({
               <p className="truncate text-[10px] text-slate-400">{userProfile.email}</p>
             </div>
           )}
-        </div>
+        </Link>
         <button
           type="button"
           onClick={handleLogout}
