@@ -26,6 +26,7 @@ import {
   Sparkles,
   Info,
   RotateCcw,
+  ChevronDown,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -45,6 +46,10 @@ import {
 import { ModalPsychogram } from "@/components/admin/modal-psychogram";
 import { ModalImportCandidates } from "@/components/admin/modal-import-candidates";
 import { ModalReviewAnswers } from "@/components/admin/modal-review-answers";
+import {
+  ModalConfirmAction,
+  ConfirmActionState,
+} from "@/components/admin/modal-confirm-action";
 import {
   ModalInvitationTemplate,
   formatWhatsAppInvitation,
@@ -105,8 +110,26 @@ export default function CandidateManagementPage() {
   const [packages, setPackages] = useState<PackageItem[]>([]);
 
   const [positionFilter, setPositionFilter] = useState<string>("all");
+  const [isPositionOpen, setIsPositionOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkLoading, setBulkLoading] = useState(false);
+
+  const [confirmModal, setConfirmModal] = useState<ConfirmActionState>({
+    open: false,
+    type: "delete_candidate",
+  });
+  const [confirmLoading, setConfirmLoading] = useState(false);
+  const [toastNotice, setToastNotice] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+
+  const showToast = (type: "success" | "error", text: string) => {
+    setToastNotice({ type, text });
+    setTimeout(() => {
+      setToastNotice((prev) => (prev?.text === text ? null : prev));
+    }, 4500);
+  };
 
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
@@ -278,69 +301,109 @@ export default function CandidateManagementPage() {
   // DELETE CANDIDATE
   // =====================================================
 
-  const handleDeleteCandidate = async (
+  const handleDeleteCandidate = (
     candidateId: string,
     candidateName: string,
   ) => {
-    if (
-      !confirm(
-        `Apakah Anda yakin ingin menghapus kandidat "${candidateName}" beserta seluruh hasil ujiannya?`,
-      )
-    ) {
-      return;
-    }
-
-    try {
-      const res = await fetch(`/api/candidates/${candidateId}`, {
-        method: "DELETE",
-      });
-      const result = await res.json();
-
-      if (result.success) {
-        fetchCandidates();
-      } else {
-        alert(result.error || "Gagal menghapus kandidat");
-      }
-    } catch (err) {
-      console.error("Error deleting candidate:", err);
-      alert("Terjadi kesalahan jaringan saat menghapus kandidat.");
-    }
+    setConfirmModal({
+      open: true,
+      type: "delete_candidate",
+      candidateId,
+      candidateName,
+    });
   };
 
   // =====================================================
   // RESET EXAM CANDIDATE
   // =====================================================
-  const handleResetExam = async (
+  const handleResetExam = (
     candidateId: string,
     candidateName: string,
   ) => {
-    const isConfirmed = confirm(
-      `Apakah Anda yakin ingin me-reset ujian kandidat "${candidateName}"?\n\n` +
-        `Konsekuensi:\n` +
-        `1. Seluruh lembar jawaban yang tersimpan akan dikosongkan. \n` +
-        `2. Status ujian akan kembali ke "Diundang".\n` +
-        `3. Catatan pelanggaran anti-cheat dan skor akan kembali ke 0.\n` +
-        `4. Masa berlaku token otomatis diperpanjang +3 hari ke depan. \n\n` +
-        `Kandidat dapat langsung mengerjakan ujian kembali melalui tautan yang sama.`,
-    );
+    setConfirmModal({
+      open: true,
+      type: "reset_exam",
+      candidateId,
+      candidateName,
+    });
+  };
 
-    if (!isConfirmed) return;
+  const handleExecuteConfirmAction = async () => {
+    const { type, candidateId, candidateName } = confirmModal;
+    setConfirmLoading(true);
+    if (type === "bulk_delete" || type === "bulk_extend") {
+      setBulkLoading(true);
+    }
 
     try {
-      const res = await fetch(`/api/candidates/${candidateId}/reset`, {
-        method: "POST",
-      });
-      const result = await res.json();
+      if (type === "delete_candidate" && candidateId) {
+        const res = await fetch(`/api/candidates/${candidateId}`, {
+          method: "DELETE",
+        });
+        const result = await res.json();
 
-      if (result.success) {
-        alert(result.message);
-        fetchCandidates();
-      } else {
-        alert(result.error || "Gagal me-reset ujian.");
+        if (result.success) {
+          setConfirmModal((prev) => ({ ...prev, open: false }));
+          showToast(
+            "success",
+            `Kandidat "${candidateName || ""}" beserta riwayat ujiannya berhasil dihapus.`,
+          );
+          fetchCandidates();
+        } else {
+          showToast("error", result.error || "Gagal menghapus kandidat.");
+        }
+      } else if (type === "reset_exam" && candidateId) {
+        const res = await fetch(`/api/candidates/${candidateId}/reset`, {
+          method: "POST",
+        });
+        const result = await res.json();
+
+        if (result.success) {
+          setConfirmModal((prev) => ({ ...prev, open: false }));
+          showToast("success", result.message || "Ujian kandidat berhasil di-reset.");
+          fetchCandidates();
+        } else {
+          showToast("error", result.error || "Gagal me-reset ujian.");
+        }
+      } else if (type === "bulk_delete") {
+        const res = await fetch("/api/candidates/bulk", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ids: selectedIds }),
+        });
+        const json = await res.json();
+
+        if (json.success) {
+          setConfirmModal((prev) => ({ ...prev, open: false }));
+          setSelectedIds([]);
+          showToast("success", json.message);
+          fetchCandidates();
+        } else {
+          showToast("error", json.error || "Gagal menghapus kandidat.");
+        }
+      } else if (type === "bulk_extend") {
+        const res = await fetch("/api/candidates/bulk", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ids: selectedIds, extend_days: 3 }),
+        });
+        const json = await res.json();
+
+        if (json.success) {
+          setConfirmModal((prev) => ({ ...prev, open: false }));
+          setSelectedIds([]);
+          showToast("success", json.message);
+          fetchCandidates();
+        } else {
+          showToast("error", json.error || "Gagal memperpanjang token.");
+        }
       }
     } catch (err) {
-      console.error("Error resetting exam:", err);
-      alert("Terjadi kesalahan jaringan saat me-reset ujian.");
+      console.error("Error executing confirm action:", err);
+      showToast("error", "Terjadi kesalahan jaringan saat memproses permintaan.");
+    } finally {
+      setConfirmLoading(false);
+      setBulkLoading(false);
     }
   };
 
@@ -847,69 +910,23 @@ export default function CandidateManagementPage() {
   };
 
   // bulk hapus kandidat
-  const handleBulkDelete = async () => {
+  const handleBulkDelete = () => {
     if (selectedIds.length === 0) return;
-    if (
-      !confirm(
-        `Apakah Anda yakin ingin menghapus ${selectedIds.length} data kandidat terpilih? Seluruh hasil ujian juga akan terhapus.`,
-      )
-    )
-      return;
-
-    setBulkLoading(true);
-    try {
-      const res = await fetch("/api/candidates/bulk", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: selectedIds }),
-      });
-      const json = await res.json();
-      if (json.success) {
-        alert(json.message);
-        setSelectedIds([]);
-        fetchCandidates();
-      } else {
-        alert(json.error || "Gagal menghapus kandidat.");
-      }
-    } catch (e) {
-      console.error(e);
-      alert("Terjadi kesalahan jaringan saat menghapus kandidat.");
-    } finally {
-      setBulkLoading(false);
-    }
+    setConfirmModal({
+      open: true,
+      type: "bulk_delete",
+      selectedCount: selectedIds.length,
+    });
   };
 
   // aksi masal: perpanjang token
-  const handleBulkExtendToken = async () => {
+  const handleBulkExtendToken = () => {
     if (selectedIds.length === 0) return;
-    if (
-      !confirm(
-        `Perpanjang masa aktif token (+3 hari) untuk ${selectedIds.length} kandidat terpilih?`,
-      )
-    )
-      return;
-
-    setBulkLoading(true);
-    try {
-      const res = await fetch("/api/candidates/bulk", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: selectedIds, extend_days: 3 }),
-      });
-      const json = await res.json();
-      if (json.success) {
-        alert(json.message);
-        setSelectedIds([]);
-        fetchCandidates();
-      } else {
-        alert(json.error || "Gagal memperpanjang token.");
-      }
-    } catch (e) {
-      console.error(e);
-      alert("Terjadi kesalahan jaringan saat memperpanjang token.");
-    } finally {
-      setBulkLoading(false);
-    }
+    setConfirmModal({
+      open: true,
+      type: "bulk_extend",
+      selectedCount: selectedIds.length,
+    });
   };
 
   // =====================================================
@@ -918,6 +935,43 @@ export default function CandidateManagementPage() {
 
   return (
     <div className="space-y-8">
+      {/* NOTIFIKASI TOAST KUSTOM */}
+      {toastNotice && (
+        <div className="fixed bottom-6 right-6 z-50 max-w-sm animate-in fade-in slide-in-from-bottom-4 duration-200">
+          <div
+            className={`flex items-start gap-3 px-4 py-3.5 rounded-2xl border shadow-lg ${
+              toastNotice.type === "success"
+                ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+                : "bg-rose-50 border-rose-200 text-rose-900"
+            }`}
+          >
+            {toastNotice.type === "success" ? (
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+            ) : (
+              <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+            )}
+            <p className="text-xs font-medium leading-relaxed flex-1">
+              {toastNotice.text}
+            </p>
+            <button
+              type="button"
+              onClick={() => setToastNotice(null)}
+              className="text-slate-400 hover:text-slate-700 transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL KONFIRMASI RESET UJIAN & HAPUS KANDIDAT */}
+      <ModalConfirmAction
+        state={confirmModal}
+        loading={confirmLoading}
+        onClose={() => setConfirmModal((prev) => ({ ...prev, open: false }))}
+        onConfirm={handleExecuteConfirmAction}
+      />
+
       {/* ============================================= */}
       {/* HEADER */}
       {/* ============================================= */}
@@ -1476,7 +1530,7 @@ export default function CandidateManagementPage() {
       {/* DAFTAR KANDIDAT */}
       {/* ============================================= */}
 
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm">
         {/* HEADER DAFTAR & SEARCH */}
         <div className="p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
@@ -1491,25 +1545,97 @@ export default function CandidateManagementPage() {
 
           {/* SEARCH dan filter posisi*/}
           <div className="flex items-center gap-3 w-full lg:w-auto flex-wrap sm:flex-nowrap">
-            {/* dropdown filter posisi */}
-            <div className="relative min-w-[190px] w-full sm:w-auto">
-              <select
-                value={positionFilter}
-                onChange={(e) => setPositionFilter(e.target.value)}
-                className="w-full h-11 px-3.5 pr-8 rounded-xl text-xs font-semibold bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 cursor-pointer transition-all"
+            {/* dropdown filter posisi (kustom seperti Kategori Tes) */}
+            <div className="relative min-w-[210px] w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => setIsPositionOpen(!isPositionOpen)}
+                className={`w-full h-11 px-4 flex items-center justify-between gap-2 rounded-xl border bg-white text-sm transition-all cursor-pointer ${
+                  isPositionOpen
+                    ? "border-indigo-500 ring-4 ring-indigo-100"
+                    : "border-slate-200 hover:border-indigo-300"
+                }`}
               >
-                <option value="all">Semua Posisi ({candidates.length})</option>
-                {existingCandidatePositions.map((pos) => {
-                  const count = candidates.filter(
-                    (c) => c.target_position === pos,
-                  ).length;
-                  return (
-                    <option key={pos} value={pos}>
-                      {pos} ({count})
-                    </option>
-                  );
-                })}
-              </select>
+                <span className="text-slate-800 font-medium truncate">
+                  {positionFilter === "all"
+                    ? `Semua Posisi (${candidates.length})`
+                    : `${positionFilter} (${
+                        candidates.filter(
+                          (c) =>
+                            (c.target_position || "").trim().toLowerCase() ===
+                            positionFilter.trim().toLowerCase(),
+                        ).length
+                      })`}
+                </span>
+                <ChevronDown
+                  size={18}
+                  className={`text-slate-500 shrink-0 transition-transform ${
+                    isPositionOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+
+              {isPositionOpen && (
+                <>
+                  {/* Klik area luar untuk menutup dropdown */}
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={() => setIsPositionOpen(false)}
+                  />
+
+                  <div className="absolute left-0 right-0 sm:min-w-[230px] top-full mt-2 z-50 rounded-xl border border-slate-200 bg-white p-2 shadow-xl shadow-slate-200/70 max-h-72 overflow-y-auto">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPositionFilter("all");
+                        setIsPositionOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm transition-all duration-200 cursor-pointer ${
+                        positionFilter === "all"
+                          ? "bg-indigo-100 text-indigo-700 font-semibold"
+                          : "text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 hover:pl-4"
+                      }`}
+                    >
+                      <span className="truncate">
+                        Semua Posisi ({candidates.length})
+                      </span>
+                      {positionFilter === "all" && (
+                        <Check size={16} className="shrink-0" />
+                      )}
+                    </button>
+
+                    {existingCandidatePositions.map((pos) => {
+                      const count = candidates.filter(
+                        (c) => c.target_position === pos,
+                      ).length;
+                      const isSelected =
+                        positionFilter.trim().toLowerCase() ===
+                        pos.trim().toLowerCase();
+
+                      return (
+                        <button
+                          type="button"
+                          key={pos}
+                          onClick={() => {
+                            setPositionFilter(pos);
+                            setIsPositionOpen(false);
+                          }}
+                          className={`w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm transition-all duration-200 cursor-pointer ${
+                            isSelected
+                              ? "bg-indigo-100 text-indigo-700 font-semibold"
+                              : "text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 hover:pl-4"
+                          }`}
+                        >
+                          <span className="truncate">
+                            {pos} ({count})
+                          </span>
+                          {isSelected && <Check size={16} className="shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Kotak pencairan */}
@@ -1970,7 +2096,7 @@ export default function CandidateManagementPage() {
 
         {/* FOOTER TABEL */}
         {!loading && filteredCandidates.length > 0 && (
-          <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between">
+          <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/50 rounded-b-2xl flex items-center justify-between">
             <p className="text-xs text-slate-500">
               Menampilkan{" "}
               <span className="font-bold text-slate-700">
