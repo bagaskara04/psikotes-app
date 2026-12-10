@@ -24,6 +24,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { useSiteDialog } from "@/components/providers/site-dialog-provider";
 
 interface ModalReviewAnswersProps {
   candidate: {
@@ -39,6 +40,7 @@ export function ModalReviewAnswers({
   candidate,
   triggerButton,
 }: ModalReviewAnswersProps) {
+  const { showAlert } = useSiteDialog();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<any>(null);
@@ -57,11 +59,11 @@ export function ModalReviewAnswers({
         setActivePkgIdx(0);
         setFilterStatus("all");
       } else {
-        alert(json.error || "Gagal memuat lembar jawaban kandidat.");
+        void showAlert(json.error || "Gagal memuat lembar jawaban kandidat.");
       }
     } catch (err) {
       console.error("Error fetching candidate answers:", err);
-      alert("Terjadi kesalahan jaringan saat memuat jawaban.");
+      void showAlert("Terjadi kesalahan jaringan saat memuat jawaban.");
     } finally {
       setLoading(false);
     }
@@ -90,13 +92,13 @@ export function ModalReviewAnswers({
   const handlePrintAnswers = () => {
     const packages: any[] = data?.packages || [];
     if (packages.length === 0) {
-      alert("Belum ada data jawaban untuk dicetak.");
+      void showAlert("Belum ada data jawaban untuk dicetak.");
       return;
     }
 
     const printWindow = window.open("", "_blank", "width=950,height=900");
     if (!printWindow) {
-      alert("Pop-up diblokir browser. Izinkan pop-up lalu coba lagi.");
+      void showAlert("Pop-up diblokir browser. Izinkan pop-up lalu coba lagi.");
       return;
     }
 

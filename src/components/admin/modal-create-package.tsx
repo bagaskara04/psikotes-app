@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useSiteDialog } from "@/components/providers/site-dialog-provider";
 
 interface ModalCreatePackageProps {
   onSuccess?: () => void;
@@ -22,6 +23,7 @@ interface ModalCreatePackageProps {
 const CATEGORY_OPTIONS = ["Kepribadian", "Kognitif", "Technical", "Lainnya"];
 
 export function ModalCreatePackage({ onSuccess }: ModalCreatePackageProps) {
+  const { showAlert } = useSiteDialog();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [isCategoryOpen, setIsCategoryOpen] = useState(false);
@@ -59,10 +61,10 @@ export function ModalCreatePackage({ onSuccess }: ModalCreatePackageProps) {
         });
         if (onSuccess) onSuccess();
       } else {
-        alert(result.error || "Gagal menambahkan paket");
+        void showAlert(result.error || "Gagal menambahkan paket");
       }
     } catch (err: any) {
-      alert("Terjadi kesalahan: " + err.message);
+      void showAlert("Terjadi kesalahan: " + err.message);
     } finally {
       setLoading(false);
     }

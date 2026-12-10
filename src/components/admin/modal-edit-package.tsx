@@ -15,6 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TestPackageItem } from "./test-card";
+import { useSiteDialog } from "@/components/providers/site-dialog-provider";
 
 interface ModalEditPackageProps {
   packageData: TestPackageItem;
@@ -27,6 +28,7 @@ export function ModalEditPackage({
   packageData,
   onSuccess,
 }: ModalEditPackageProps) {
+  const { showAlert } = useSiteDialog();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [isCategoryOpen, setIsCategoryOpen] = useState(false);
@@ -69,10 +71,10 @@ export function ModalEditPackage({
         handleOpenChange(false);
         if (onSuccess) onSuccess();
       } else {
-        alert(result.error || "Gagal memperbarui paket");
+        void showAlert(result.error || "Gagal memperbarui paket");
       }
     } catch (err: any) {
-      alert("Terjadi kesalahan: " + err.message);
+      void showAlert("Terjadi kesalahan: " + err.message);
     } finally {
       setLoading(false);
     }

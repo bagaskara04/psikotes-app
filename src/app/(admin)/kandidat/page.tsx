@@ -27,6 +27,7 @@ import {
   Info,
   RotateCcw,
   ChevronDown,
+  FileSpreadsheet
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -55,6 +56,7 @@ import {
   formatWhatsAppInvitation,
   formatEmailInvitation,
 } from "@/components/admin/modal-invitation-template";
+import { useSiteDialog } from "@/components/providers/site-dialog-provider";
 import { AllPositionPresets, getPresetForPosition } from "@/lib/spk-helper";
 
 // =====================================================
@@ -106,6 +108,7 @@ type StatusFilter = "all" | "invited" | "in_progress" | "completed" | "expired";
 // =====================================================
 
 export default function CandidateManagementPage() {
+  const { showAlert } = useSiteDialog();
   const [candidates, setCandidates] = useState<CandidateItem[]>([]);
   const [packages, setPackages] = useState<PackageItem[]>([]);
 
@@ -113,6 +116,7 @@ export default function CandidateManagementPage() {
   const [isPositionOpen, setIsPositionOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkLoading, setBulkLoading] = useState(false);
+  const [exportAnswersLoading, setExportAnswersLoading] = useState(false);
 
   const [confirmModal, setConfirmModal] = useState<ConfirmActionState>({
     open: false,
@@ -238,7 +242,7 @@ export default function CandidateManagementPage() {
       : formData.target_position.trim();
 
     if (!finalPosition) {
-      alert("Silakan pilih atau masukkan posisi pekerjaan untuk kandidat.");
+      void showAlert("Silakan pilih atau masukkan posisi pekerjaan untuk kandidat.");
       return;
     }
 
@@ -286,12 +290,12 @@ export default function CandidateManagementPage() {
         setIsCustomPosition(false);
         setCustomPositionName("");
       } else {
-        alert(result.error || "Gagal mendaftarkan kandidat");
+        void showAlert(result.error || "Gagal mendaftarkan kandidat");
       }
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Error tidak diketahui";
-      alert("Terjadi kesalahan: " + message);
+      void showAlert("Terjadi kesalahan: " + message);
     } finally {
       setSubmitting(false);
     }
@@ -413,7 +417,7 @@ export default function CandidateManagementPage() {
 
   const handleExportCSV = () => {
     if (filteredCandidates.length === 0) {
-      alert("Tidak ada data pelamar untuk diekspor.");
+      void showAlert("Tidak ada data pelamar untuk diekspor.");
       return;
     }
 
@@ -501,7 +505,7 @@ export default function CandidateManagementPage() {
 
   const handleExportExcel = async () => {
     if (filteredCandidates.length === 0) {
-      alert("Tidak ada data pelamar untuk diekspor.");
+      void showAlert("Tidak ada data pelamar untuk diekspor.");
       return;
     }
 
@@ -605,13 +609,315 @@ export default function CandidateManagementPage() {
     URL.revokeObjectURL(url);
   };
 
+  //export jawaban per kandidat
+
+  const handleExportCandidateAnswers = async () => {
+    if (selectedIds.length === 0) {
+      showToast("error", "Pilih minimal satu kandidat.");
+      return;
+    }
+
+    setExportAnswersLoading(true);
+
+    try {
+      const results = await Promise.all(
+        selectedIds.map(async (candidateId) => {
+          const res = await fetch(
+            `/api/candidates/${candidateId}/answers`
+          );
+
+          const json = await res.json();
+
+          if (!res.ok || !json.success) {
+            throw new Error(
+              json.error || "Gagal mengambil jawaban kandidat."
+            );
+          }
+
+          return json.data;
+        })
+      );
+
+      const ExcelJS = (await import("exceljs")).default;
+      const workbook = new ExcelJS.Workbook();
+
+      workbook.creator = "PsychoTest HR System";
+      workbook.created = new Date();
+
+      const sheet = workbook.addWorksheet("Jawaban Kandidat", {
+        views: [{ state: "frozen", ySplit: 1 }],
+      });
+
+      // ==========================================
+      // 1. KUMPULKAN SEMUA SOAL DARI KANDIDAT
+      // ==========================================
+
+      const questionMap = new Map<string, any>();
+
+      results.forEach((data: any) => {
+        (data.packages || []).forEach((pkg: any) => {
+          (pkg.questions || []).forEach((q: any) => {
+            const key = `${pkg.package_id}_${q.id}`;
+
+            if (!questionMap.has(key)) {
+              const isDISC =
+                String(q.question_type || "").toLowerCase() === "disc" ||
+                (q.options || []).some(
+                  (opt: any) => !!opt.disc_category
+                );
+
+              questionMap.set(key, {
+                key,
+                packageTitle: pkg.title,
+                questionOrder: q.order,
+                questionText: q.text || q.question_text || "-",
+                isDISC,
+              });
+            }
+          });
+        });
+      });
+
+      const allQuestions = Array.from(questionMap.values());
+
+      // ==========================================
+      // 2. BUAT KOLOM IDENTITAS KANDIDAT
+      // ==========================================
+
+      const columns: any[] = [
+        { header: "No", key: "no", width: 7 },
+        { header: "Nama Kandidat", key: "name", width: 25 },
+        { header: "Email", key: "email", width: 30 },
+        { header: "No. Telepon", key: "phone", width: 18 },
+        { header: "Posisi", key: "position", width: 22 },
+      ];
+
+      // ==========================================
+      // 3. BUAT KOLOM BERDASARKAN PERTANYAAN
+      // ==========================================
+
+      allQuestions.forEach((q: any) => {
+        const prefix = `${q.key}`;
+
+
+        if (q.isDISC) {
+          columns.push({
+            header: `${q.packageTitle} - Soal ${q.questionOrder}: ${q.questionText} - Jawaban DISC`,
+            key: `${prefix}_disc_answer`,
+            width: 45,
+          });
+        } else {
+          columns.push({
+            header: `${q.packageTitle} - Soal ${q.questionOrder}: ${q.questionText}`,
+            key: `${prefix}_answer`,
+            width: 40,
+          });
+        }
+
+      });
+
+      sheet.columns = columns;
+
+      // ==========================================
+      // 4. BUAT SATU BARIS UNTUK SETIAP KANDIDAT
+      // ==========================================
+
+      results.forEach((data: any, index: number) => {
+        const candidate = data.candidate;
+        const rowData: Record<string, any> = {
+          no: index + 1,
+          name: candidate.full_name || "-",
+          email: candidate.email || "-",
+          phone: candidate.phone_number || "-",
+          position: candidate.target_position || "-",
+        };
+
+        (data.packages || []).forEach((pkg: any) => {
+          (pkg.questions || []).forEach((q: any) => {
+            const prefix = `${pkg.package_id}_${q.id}`;
+
+            // Cari deskripsi berdasarkan kategori DISC
+
+            const findDISCOption = (value: string | null) => {
+              if (!value) return null;
+
+              return (q.options || []).find(
+                (opt: any) =>
+                  String(opt.id) === String(value) ||
+                  opt.disc_category === value ||
+                  opt.option_label === value ||
+                  opt.option_text === value
+              ) || null;
+            };
+
+
+            const isDISC =
+              String(q.question_type || "").toLowerCase() === "disc" ||
+              (q.options || []).some(
+                (opt: any) => !!opt.disc_category
+              );
+
+
+
+            if (isDISC) {
+              const mostOption = findDISCOption(q.selected_disc_most);
+              const leastOption = findDISCOption(q.selected_disc_least);
+
+              const mostAnswer =
+                mostOption?.disc_category ||
+                mostOption?.option_label ||
+                "-";
+
+              const leastAnswer =
+                leastOption?.disc_category ||
+                leastOption?.option_label ||
+                "-";
+
+              const mostDescription =
+                mostOption?.option_text || "-";
+
+              const leastDescription =
+                leastOption?.option_text || "-";
+
+              rowData[`${prefix}_disc_answer`] = [
+                `Most (Paling): ${mostAnswer} - ${mostDescription}`,
+                `Least (Paling Tidak): ${leastAnswer} - ${leastDescription}`,
+              ].join("\n");
+
+            } else {
+              // Jawaban pilihan ganda beserta deskripsinya
+              const answerLabel =
+                q.selected_option?.option_label || "-";
+
+              const answerDescription =
+                q.selected_option?.option_text || "-";
+
+              rowData[`${prefix}_answer`] =
+                answerLabel === "-" && answerDescription === "-"
+                  ? "-"
+                  : `${answerLabel} - ${answerDescription}`;
+            }
+
+
+          });
+        });
+
+        sheet.addRow(rowData);
+      });
+
+      // ==========================================
+      // 5. STYLING HEADER
+      // ==========================================
+
+      const header = sheet.getRow(1);
+      header.height = 65;
+
+      header.eachCell((cell) => {
+        cell.font = {
+          bold: true,
+          color: { argb: "FFFFFFFF" },
+          size: 10,
+        };
+
+        cell.fill = {
+          type: "pattern",
+          pattern: "solid",
+          fgColor: { argb: "FF4338CA" },
+        };
+
+        cell.alignment = {
+          vertical: "middle",
+          horizontal: "center",
+          wrapText: true,
+        };
+
+        cell.border = {
+          top: { style: "thin", color: { argb: "FFFFFFFF" } },
+          bottom: { style: "thin", color: { argb: "FFFFFFFF" } },
+          left: { style: "thin", color: { argb: "FFFFFFFF" } },
+          right: { style: "thin", color: { argb: "FFFFFFFF" } },
+        };
+      });
+
+      // Styling isi tabel
+      sheet.eachRow((row, rowNumber) => {
+        if (rowNumber > 1) {
+          row.height = 45;
+
+          row.eachCell((cell) => {
+            cell.alignment = {
+              vertical: "middle",
+              horizontal: "left",
+              wrapText: true,
+            };
+
+            cell.border = {
+              bottom: {
+                style: "thin",
+                color: { argb: "FFE2E8F0" },
+              },
+            };
+          });
+        }
+      });
+
+      // Filter kolom
+      sheet.autoFilter = {
+        from: { row: 1, column: 1 },
+        to: { row: 1, column: columns.length },
+      };
+
+      // ==========================================
+      // 6. DOWNLOAD FILE EXCEL
+      // ==========================================
+
+      const buffer = await workbook.xlsx.writeBuffer();
+
+      const blob = new Blob([buffer as BlobPart], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
+
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+
+      link.href = url;
+      link.download = `Jawaban_Kandidat_${new Date()
+        .toISOString()
+        .slice(0, 10)}.xlsx`;
+
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      URL.revokeObjectURL(url);
+
+      showToast(
+        "success",
+        `Berhasil mengekspor ${results.length} kandidat.`
+      );
+
+    } catch (error) {
+      console.error("Gagal export jawaban kandidat:", error);
+
+      showToast(
+        "error",
+        error instanceof Error
+          ? error.message
+          : "Gagal mengekspor jawaban kandidat."
+      );
+    } finally {
+      setExportAnswersLoading(false);
+    }
+  };
+
+
   // =====================================================
   // WHATSAPP & EMAIL INVITATIONS
   // =====================================================
 
   const handleSendWhatsApp = (cand: CandidateItem) => {
     if (!cand.phone_number) {
-      alert("Kandidat ini belum memiliki nomor telepon/WhatsApp.");
+      void showAlert("Kandidat ini belum memiliki nomor telepon/WhatsApp.");
       return;
     }
 
@@ -626,12 +932,12 @@ export default function CandidateManagementPage() {
     const firstSession = cand.candidate_sessions?.[0];
     const expiryText = firstSession?.expires_at
       ? new Date(firstSession.expires_at).toLocaleDateString("id-ID", {
-          day: "numeric",
-          month: "long",
-          year: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-        }) + " WIB"
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      }) + " WIB"
       : "3 hari sejak pesan ini diterima";
 
     const message = formatWhatsAppInvitation(cand, origin, expiryText);
@@ -646,12 +952,12 @@ export default function CandidateManagementPage() {
     const firstSession = cand.candidate_sessions?.[0];
     const expiryText = firstSession?.expires_at
       ? new Date(firstSession.expires_at).toLocaleDateString("id-ID", {
-          day: "numeric",
-          month: "long",
-          year: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-        }) + " WIB"
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      }) + " WIB"
       : "3 hari sejak pesan ini diterima";
 
     const { subject, body } = formatEmailInvitation(cand, origin, expiryText);
@@ -676,7 +982,7 @@ export default function CandidateManagementPage() {
         setCopiedToken(null);
       }, 2500);
     } catch {
-      alert("Gagal menyalin tautan.");
+      void showAlert("Gagal menyalin tautan.");
     }
   };
 
@@ -840,7 +1146,7 @@ export default function CandidateManagementPage() {
     const matchesPosition =
       positionFilter === "all" ||
       (cand.target_position || "").trim().toLowerCase() ===
-        positionFilter.trim().toLowerCase();
+      positionFilter.trim().toLowerCase();
 
     const overallStatus = getCandidateOverallStatus(cand.candidate_sessions);
     const matchesStatus =
@@ -939,11 +1245,10 @@ export default function CandidateManagementPage() {
       {toastNotice && (
         <div className="fixed bottom-6 right-6 z-50 max-w-sm animate-in fade-in slide-in-from-bottom-4 duration-200">
           <div
-            className={`flex items-start gap-3 px-4 py-3.5 rounded-2xl border shadow-lg ${
-              toastNotice.type === "success"
-                ? "bg-emerald-50 border-emerald-200 text-emerald-900"
-                : "bg-rose-50 border-rose-200 text-rose-900"
-            }`}
+            className={`flex items-start gap-3 px-4 py-3.5 rounded-2xl border shadow-lg ${toastNotice.type === "success"
+              ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+              : "bg-rose-50 border-rose-200 text-rose-900"
+              }`}
           >
             {toastNotice.type === "success" ? (
               <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
@@ -1072,7 +1377,7 @@ export default function CandidateManagementPage() {
                           await navigator.clipboard.writeText(
                             `${window.location.origin}${newlyCreatedLink}`,
                           );
-                          alert("Tautan berhasil disalin!");
+                          await showAlert("Tautan berhasil disalin!");
                         }}
                         className="bg-indigo-600 hover:bg-indigo-700 rounded-xl shrink-0"
                       >
@@ -1550,28 +1855,25 @@ export default function CandidateManagementPage() {
               <button
                 type="button"
                 onClick={() => setIsPositionOpen(!isPositionOpen)}
-                className={`w-full h-11 px-4 flex items-center justify-between gap-2 rounded-xl border bg-white text-sm transition-all cursor-pointer ${
-                  isPositionOpen
-                    ? "border-indigo-500 ring-4 ring-indigo-100"
-                    : "border-slate-200 hover:border-indigo-300"
-                }`}
+                className={`w-full h-11 px-4 flex items-center justify-between gap-2 rounded-xl border bg-white text-sm transition-all cursor-pointer ${isPositionOpen
+                  ? "border-indigo-500 ring-4 ring-indigo-100"
+                  : "border-slate-200 hover:border-indigo-300"
+                  }`}
               >
                 <span className="text-slate-800 font-medium truncate">
                   {positionFilter === "all"
                     ? `Semua Posisi (${candidates.length})`
-                    : `${positionFilter} (${
-                        candidates.filter(
-                          (c) =>
-                            (c.target_position || "").trim().toLowerCase() ===
-                            positionFilter.trim().toLowerCase(),
-                        ).length
-                      })`}
+                    : `${positionFilter} (${candidates.filter(
+                      (c) =>
+                        (c.target_position || "").trim().toLowerCase() ===
+                        positionFilter.trim().toLowerCase(),
+                    ).length
+                    })`}
                 </span>
                 <ChevronDown
                   size={18}
-                  className={`text-slate-500 shrink-0 transition-transform ${
-                    isPositionOpen ? "rotate-180" : ""
-                  }`}
+                  className={`text-slate-500 shrink-0 transition-transform ${isPositionOpen ? "rotate-180" : ""
+                    }`}
                 />
               </button>
 
@@ -1590,11 +1892,10 @@ export default function CandidateManagementPage() {
                         setPositionFilter("all");
                         setIsPositionOpen(false);
                       }}
-                      className={`w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm transition-all duration-200 cursor-pointer ${
-                        positionFilter === "all"
-                          ? "bg-indigo-100 text-indigo-700 font-semibold"
-                          : "text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 hover:pl-4"
-                      }`}
+                      className={`w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm transition-all duration-200 cursor-pointer ${positionFilter === "all"
+                        ? "bg-indigo-100 text-indigo-700 font-semibold"
+                        : "text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 hover:pl-4"
+                        }`}
                     >
                       <span className="truncate">
                         Semua Posisi ({candidates.length})
@@ -1620,11 +1921,10 @@ export default function CandidateManagementPage() {
                             setPositionFilter(pos);
                             setIsPositionOpen(false);
                           }}
-                          className={`w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm transition-all duration-200 cursor-pointer ${
-                            isSelected
-                              ? "bg-indigo-100 text-indigo-700 font-semibold"
-                              : "text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 hover:pl-4"
-                          }`}
+                          className={`w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-sm transition-all duration-200 cursor-pointer ${isSelected
+                            ? "bg-indigo-100 text-indigo-700 font-semibold"
+                            : "text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 hover:pl-4"
+                            }`}
                         >
                           <span className="truncate">
                             {pos} ({count})
@@ -1681,10 +1981,9 @@ export default function CandidateManagementPage() {
                     px-5 py-4 text-sm whitespace-nowrap
                     transition-all duration-200
                     border-b-[3px]
-                    ${
-                      isActive
-                        ? "border-indigo-600 text-indigo-600 font-bold"
-                        : "border-transparent text-slate-500 font-medium hover:text-indigo-600 hover:border-indigo-200"
+                    ${isActive
+                      ? "border-indigo-600 text-indigo-600 font-bold"
+                      : "border-transparent text-slate-500 font-medium hover:text-indigo-600 hover:border-indigo-200"
                     }
                   `}
                 >
@@ -1695,10 +1994,9 @@ export default function CandidateManagementPage() {
                       min-w-6 h-6 px-1.5 rounded-full
                       flex items-center justify-center
                       text-[11px] font-semibold
-                      ${
-                        isActive
-                          ? "bg-indigo-50 text-indigo-600"
-                          : "bg-slate-100 text-slate-500"
+                      ${isActive
+                        ? "bg-indigo-50 text-indigo-600"
+                        : "bg-slate-100 text-slate-500"
                       }
                     `}
                   >
@@ -1753,6 +2051,25 @@ export default function CandidateManagementPage() {
                   <Button
                     type="button"
                     size="sm"
+                    onClick={handleExportCandidateAnswers}
+                    disabled={exportAnswersLoading || bulkLoading}
+                    className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs rounded-xl h-9 px-3.5 flex items-center gap-1.5 shadow-sm transition-all"
+                  >
+                    {exportAnswersLoading ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <FileSpreadsheet className="w-3.5 h-3.5 animate-spin" />
+                    )}
+                    <span>
+                      {exportAnswersLoading
+                        ? "Mengekspor..."
+                        : "Export Jawaban Kandidat"}
+                    </span>
+                  </Button>
+
+                  <Button
+                    type="button"
+                    size="sm"
                     onClick={handleBulkExtendToken}
                     disabled={bulkLoading}
                     className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs rounded-xl h-9 px-3.5 flex items-center gap-1.5 shadow-sm transition-all"
@@ -1783,314 +2100,314 @@ export default function CandidateManagementPage() {
                 </div>
               </div>
             )}
+            {/* tabel kandidat */}
+            <div className="mt-5">
+              <table className="w-full text-left border-collapse min-w-[1050px]">
+                <thead>
+                  <tr className="bg-indigo-50/80 border-y border-indigo-100">
+                    <th className="pl-6 pr-2 py-5 w-10 text-center">
+                      <input
+                        type="checkbox"
+                        checked={isAllSelected}
+                        onChange={handleToggleSelectAll}
+                        className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                      />
+                    </th>
+                    <th className="px-6 py-5 text-left text-[11px] font-bold text-indigo-900 uppercase tracking-wider">
+                      Kandidat
+                    </th>
+                    <th className="px-5 py-5 text-left text-[11px] font-bold text-indigo-900 uppercase tracking-wider">
+                      Posisi
+                    </th>
+                    <th className="px-5 py-5 text-left text-[11px] font-bold text-indigo-900 uppercase tracking-wider">
+                      Progress Modul
+                    </th>
+                    <th className="px-5 py-5 text-left text-[11px] font-bold text-indigo-900 uppercase tracking-wider">
+                      Hasil Asesmen
+                    </th>
+                    <th className="px-5 py-5 text-left text-[11px] font-bold text-indigo-900 uppercase tracking-wider">
+                      Integritas
+                    </th>
+                    <th className="px-6 py-5 text-right text-[11px] font-bold text-indigo-900 uppercase tracking-wider">
+                      Aksi
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {filteredCandidates.map((cand) => {
+                    const sessions = cand.candidate_sessions || [];
+                    const total = sessions.length;
+                    const completed = sessions.filter(
+                      (s) => s.status === "completed",
+                    ).length;
+                    const overallStatus = getCandidateOverallStatus(sessions);
+                    const totalSwitches = sessions.reduce(
+                      (acc, s) => acc + (s.tab_switch_count || 0),
+                      0,
+                    );
+                    const progress = total > 0 ? (completed / total) * 100 : 0;
 
-            <table className="w-full text-left border-collapse min-w-[1050px]">
-              <thead>
-                <tr className="bg-indigo-50/80 border-y border-indigo-100">
-                  <th className="pl-6 pr-2 py-5 w-10 text-center">
-                    <input
-                      type="checkbox"
-                      checked={isAllSelected}
-                      onChange={handleToggleSelectAll}
-                      className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-                    />
-                  </th>
-                  <th className="px-6 py-5 text-left text-[11px] font-bold text-indigo-900 uppercase tracking-wider">
-                    Kandidat
-                  </th>
-                  <th className="px-5 py-5 text-left text-[11px] font-bold text-indigo-900 uppercase tracking-wider">
-                    Posisi
-                  </th>
-                  <th className="px-5 py-5 text-left text-[11px] font-bold text-indigo-900 uppercase tracking-wider">
-                    Progress Modul
-                  </th>
-                  <th className="px-5 py-5 text-left text-[11px] font-bold text-indigo-900 uppercase tracking-wider">
-                    Hasil Asesmen
-                  </th>
-                  <th className="px-5 py-5 text-left text-[11px] font-bold text-indigo-900 uppercase tracking-wider">
-                    Integritas
-                  </th>
-                  <th className="px-6 py-5 text-right text-[11px] font-bold text-indigo-900 uppercase tracking-wider">
-                    Aksi
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {filteredCandidates.map((cand) => {
-                  const sessions = cand.candidate_sessions || [];
-                  const total = sessions.length;
-                  const completed = sessions.filter(
-                    (s) => s.status === "completed",
-                  ).length;
-                  const overallStatus = getCandidateOverallStatus(sessions);
-                  const totalSwitches = sessions.reduce(
-                    (acc, s) => acc + (s.tab_switch_count || 0),
-                    0,
-                  );
-                  const progress = total > 0 ? (completed / total) * 100 : 0;
+                    return (
+                      <tr
+                        key={cand.id}
+                        className="border-b border-slate-200 hover:bg-indigo-50/40 transition-colors group"
+                      >
+                        <td className="pl-6 pr-2 py-5 text-center">
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.includes(cand.id)}
+                            onChange={() => handleToggleSelect(cand.id)}
+                            className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                          />
+                        </td>
+                        {/* KANDIDAT */}
+                        <td className="py-5 px-6">
+                          <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 shrink-0 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold text-sm border border-indigo-100">
+                              {getInitials(cand.full_name)}
+                            </div>
 
-                  return (
-                    <tr
-                      key={cand.id}
-                      className="border-b border-slate-200 hover:bg-indigo-50/40 transition-colors group"
-                    >
-                      <td className="pl-6 pr-2 py-5 text-center">
-                        <input
-                          type="checkbox"
-                          checked={selectedIds.includes(cand.id)}
-                          onChange={() => handleToggleSelect(cand.id)}
-                          className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-                        />
-                      </td>
-                      {/* KANDIDAT */}
-                      <td className="py-5 px-6">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 shrink-0 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold text-sm border border-indigo-100">
-                            {getInitials(cand.full_name)}
-                          </div>
+                            <div className="min-w-0">
+                              <p className="font-bold text-sm text-slate-900 group-hover:text-indigo-700 transition-colors">
+                                {cand.full_name}
+                              </p>
 
-                          <div className="min-w-0">
-                            <p className="font-bold text-sm text-slate-900 group-hover:text-indigo-700 transition-colors">
-                              {cand.full_name}
-                            </p>
-
-                            <div className="flex flex-col gap-1 mt-1">
-                              <span className="text-[11px] text-slate-400 flex items-center gap-1.5">
-                                <Mail className="w-3 h-3 shrink-0" />
-                                {cand.email}
-                              </span>
-
-                              {cand.phone_number && (
+                              <div className="flex flex-col gap-1 mt-1">
                                 <span className="text-[11px] text-slate-400 flex items-center gap-1.5">
-                                  <Phone className="w-3 h-3 shrink-0" />
-                                  {cand.phone_number}
+                                  <Mail className="w-3 h-3 shrink-0" />
+                                  {cand.email}
                                 </span>
-                              )}
+
+                                {cand.phone_number && (
+                                  <span className="text-[11px] text-slate-400 flex items-center gap-1.5">
+                                    <Phone className="w-3 h-3 shrink-0" />
+                                    {cand.phone_number}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      </td>
+                        </td>
 
-                      {/* POSISI */}
-                      <td className="py-5 px-5">
-                        <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold whitespace-nowrap">
-                          <Briefcase className="w-3.5 h-3.5 text-indigo-500" />
-                          {cand.target_position}
-                        </span>
-                      </td>
+                        {/* POSISI */}
+                        <td className="py-5 px-5">
+                          <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold whitespace-nowrap">
+                            <Briefcase className="w-3.5 h-3.5 text-indigo-500" />
+                            {cand.target_position}
+                          </span>
+                        </td>
 
-                      {/* PROGRESS MODUL */}
-                      <td className="py-5 px-5">
-                        <div className="w-36 space-y-2">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-semibold text-slate-700">
-                              {completed}/{total} Modul
-                            </span>
+                        {/* PROGRESS MODUL */}
+                        <td className="py-5 px-5">
+                          <div className="w-36 space-y-2">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-semibold text-slate-700">
+                                {completed}/{total} Modul
+                              </span>
 
-                            <span className="text-[10px] font-bold text-slate-400">
-                              {Math.round(progress)}%
-                            </span>
-                          </div>
+                              <span className="text-[10px] font-bold text-slate-400">
+                                {Math.round(progress)}%
+                              </span>
+                            </div>
 
-                          <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
-                            <div
-                              className={`
+                            <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
+                              <div
+                                className={`
                                 h-full rounded-full transition-all duration-500
-                                ${
-                                  overallStatus === "completed"
+                                ${overallStatus === "completed"
                                     ? "bg-emerald-500"
                                     : overallStatus === "in_progress"
                                       ? "bg-indigo-500"
                                       : overallStatus === "expired"
                                         ? "bg-rose-400"
                                         : "bg-slate-300"
-                                }
+                                  }
                               `}
-                              style={{ width: `${progress}%` }}
-                            />
-                          </div>
+                                style={{ width: `${progress}%` }}
+                              />
+                            </div>
 
-                          <div>
-                            {overallStatus === "completed" && (
-                              <span className="text-[10px] font-semibold text-emerald-600">
-                                Selesai
-                              </span>
-                            )}
-
-                            {overallStatus === "in_progress" && (
-                              <span className="text-[10px] font-semibold text-indigo-600">
-                                Sedang Berlangsung
-                              </span>
-                            )}
-
-                            {overallStatus === "expired" && (
-                              <span className="text-[10px] font-semibold text-rose-500 flex items-center gap-1">
-                                <Clock className="w-3 h-3" /> Waktu Habis /
-                                Kadaluarsa
-                              </span>
-                            )}
-
-                            {overallStatus === "invited" && (
-                              <span className="text-[10px] font-semibold text-slate-400">
-                                Menunggu Pengerjaan
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* HASIL ASESMEN */}
-                      <td className="py-5 px-5">
-                        <div className="space-y-2 min-w-[130px]">
-                          {sessions.length > 0 ? (
-                            sessions.map((sess) => (
-                              <div
-                                key={sess.id}
-                                className="flex items-center justify-between gap-3"
-                              >
-                                <span className="text-[11px] text-slate-500 truncate max-w-[125px]">
-                                  {sess.test_packages?.title || "Modul Tes"}
+                            <div>
+                              {overallStatus === "completed" && (
+                                <span className="text-[10px] font-semibold text-emerald-600">
+                                  Selesai
                                 </span>
+                              )}
 
-                                <span className="text-xs font-bold text-slate-800 shrink-0">
-                                  {sess.status === "completed" ? (
-                                    sess.total_score !== null ? (
-                                      <span className="text-indigo-600">
-                                        {sess.total_score}
-                                      </span>
+                              {overallStatus === "in_progress" && (
+                                <span className="text-[10px] font-semibold text-indigo-600">
+                                  Sedang Berlangsung
+                                </span>
+                              )}
+
+                              {overallStatus === "expired" && (
+                                <span className="text-[10px] font-semibold text-rose-500 flex items-center gap-1">
+                                  <Clock className="w-3 h-3" /> Waktu Habis /
+                                  Kadaluarsa
+                                </span>
+                              )}
+
+                              {overallStatus === "invited" && (
+                                <span className="text-[10px] font-semibold text-slate-400">
+                                  Menunggu Pengerjaan
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+
+                        {/* HASIL ASESMEN */}
+                        <td className="py-5 px-5">
+                          <div className="space-y-2 min-w-[130px]">
+                            {sessions.length > 0 ? (
+                              sessions.map((sess) => (
+                                <div
+                                  key={sess.id}
+                                  className="flex items-center justify-between gap-3"
+                                >
+                                  <span className="text-[11px] text-slate-500 truncate max-w-[125px]">
+                                    {sess.test_packages?.title || "Modul Tes"}
+                                  </span>
+
+                                  <span className="text-xs font-bold text-slate-800 shrink-0">
+                                    {sess.status === "completed" ? (
+                                      sess.total_score !== null ? (
+                                        <span className="text-indigo-600">
+                                          {sess.total_score}
+                                        </span>
+                                      ) : (
+                                        <span className="text-emerald-600">
+                                          Tuntas
+                                        </span>
+                                      )
                                     ) : (
-                                      <span className="text-emerald-600">
-                                        Tuntas
-                                      </span>
-                                    )
-                                  ) : (
-                                    <span className="text-slate-300">-</span>
-                                  )}
-                                </span>
-                              </div>
-                            ))
+                                      <span className="text-slate-300">-</span>
+                                    )}
+                                  </span>
+                                </div>
+                              ))
+                            ) : (
+                              <span className="text-xs text-slate-400">
+                                Belum ada hasil
+                              </span>
+                            )}
+                          </div>
+                        </td>
+
+                        {/* INTEGRITAS */}
+                        <td className="py-5 px-5">
+                          {totalSwitches > 0 ? (
+                            <div className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-100">
+                              <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
+
+                              <span className="text-[11px] font-bold text-rose-600 whitespace-nowrap">
+                                {totalSwitches}x Pindah Tab
+                              </span>
+                            </div>
                           ) : (
-                            <span className="text-xs text-slate-400">
-                              Belum ada hasil
-                            </span>
+                            <div className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-100">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+
+                              <span className="text-[11px] font-semibold text-emerald-700">
+                                Bersih (0x)
+                              </span>
+                            </div>
                           )}
-                        </div>
-                      </td>
+                        </td>
 
-                      {/* INTEGRITAS */}
-                      <td className="py-5 px-5">
-                        {totalSwitches > 0 ? (
-                          <div className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-100">
-                            <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
+                        {/* AKSI */}
+                        <td className="py-5 px-6 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            {/* Tombol Rapor Psikogram */}
+                            <ModalPsychogram candidate={cand} />
 
-                            <span className="text-[11px] font-bold text-rose-600 whitespace-nowrap">
-                              {totalSwitches}x Pindah Tab
-                            </span>
-                          </div>
-                        ) : (
-                          <div className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-100">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                            {/* Tombol Review Lembar Jawaban */}
+                            <ModalReviewAnswers candidate={cand} />
 
-                            <span className="text-[11px] font-semibold text-emerald-700">
-                              Bersih (0x)
-                            </span>
-                          </div>
-                        )}
-                      </td>
+                            {/* Tombol WhatsApp */}
+                            <button
+                              type="button"
+                              onClick={() => handleSendWhatsApp(cand)}
+                              title="Kirim Undangan via WhatsApp"
+                              className="w-9 h-9 rounded-xl border border-slate-200 bg-white text-slate-500 flex items-center justify-center hover:bg-emerald-50 hover:border-emerald-200 hover:text-emerald-600 transition-all duration-200"
+                            >
+                              <MessageCircle className="w-4 h-4 text-emerald-600" />
+                            </button>
 
-                      {/* AKSI */}
-                      <td className="py-5 px-6 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {/* Tombol Rapor Psikogram */}
-                          <ModalPsychogram candidate={cand} />
+                            {/* Tombol Email */}
+                            <button
+                              type="button"
+                              onClick={() => handleSendEmail(cand)}
+                              title="Kirim Undangan via Email"
+                              className="w-9 h-9 rounded-xl border border-slate-200 bg-white text-slate-500 flex items-center justify-center hover:bg-blue-50 hover:border-blue-200 hover:text-blue-600 transition-all duration-200"
+                            >
+                              <Mail className="w-4 h-4 text-blue-600" />
+                            </button>
 
-                          {/* Tombol Review Lembar Jawaban */}
-                          <ModalReviewAnswers candidate={cand} />
-
-                          {/* Tombol WhatsApp */}
-                          <button
-                            type="button"
-                            onClick={() => handleSendWhatsApp(cand)}
-                            title="Kirim Undangan via WhatsApp"
-                            className="w-9 h-9 rounded-xl border border-slate-200 bg-white text-slate-500 flex items-center justify-center hover:bg-emerald-50 hover:border-emerald-200 hover:text-emerald-600 transition-all duration-200"
-                          >
-                            <MessageCircle className="w-4 h-4 text-emerald-600" />
-                          </button>
-
-                          {/* Tombol Email */}
-                          <button
-                            type="button"
-                            onClick={() => handleSendEmail(cand)}
-                            title="Kirim Undangan via Email"
-                            className="w-9 h-9 rounded-xl border border-slate-200 bg-white text-slate-500 flex items-center justify-center hover:bg-blue-50 hover:border-blue-200 hover:text-blue-600 transition-all duration-200"
-                          >
-                            <Mail className="w-4 h-4 text-blue-600" />
-                          </button>
-
-                          {/* Salin Tautan Ujian */}
-                          <button
-                            type="button"
-                            onClick={() => handleCopyLink(cand.access_token)}
-                            title="Salin Tautan Ujian"
-                            className={`
+                            {/* Salin Tautan Ujian */}
+                            <button
+                              type="button"
+                              onClick={() => handleCopyLink(cand.access_token)}
+                              title="Salin Tautan Ujian"
+                              className={`
                               w-9 h-9 rounded-xl border
                               flex items-center justify-center
                               transition-all duration-200
-                              ${
-                                copiedToken === cand.access_token
+                              ${copiedToken === cand.access_token
                                   ? "bg-emerald-50 border-emerald-200 text-emerald-600"
                                   : "bg-white border-slate-200 text-slate-500 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-600"
-                              }
+                                }
                             `}
-                          >
-                            {copiedToken === cand.access_token ? (
-                              <Check className="w-4 h-4" />
-                            ) : (
-                              <Copy className="w-4 h-4" />
-                            )}
-                          </button>
+                            >
+                              {copiedToken === cand.access_token ? (
+                                <Check className="w-4 h-4" />
+                              ) : (
+                                <Copy className="w-4 h-4" />
+                              )}
+                            </button>
 
-                          {/* Buka Halaman Ujian */}
-                          <a
-                            href={`/exam/${cand.access_token}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title="Buka Halaman Ujian"
-                            className="w-9 h-9 rounded-xl border border-slate-200 bg-white text-slate-500 flex items-center justify-center hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-600 transition-all duration-200"
-                          >
-                            <ExternalLink className="w-4 h-4" />
-                          </a>
+                            {/* Buka Halaman Ujian */}
+                            <a
+                              href={`/exam/${cand.access_token}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title="Buka Halaman Ujian"
+                              className="w-9 h-9 rounded-xl border border-slate-200 bg-white text-slate-500 flex items-center justify-center hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-600 transition-all duration-200"
+                            >
+                              <ExternalLink className="w-4 h-4" />
+                            </a>
 
-                          {/* tempelkan tombol reset di sini */}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleResetExam(cand.id, cand.full_name)
-                            }
-                            title="Reset Ujian (Beri Kesempatan Ulang)"
-                            className="w-9 h-9 rounded-xl border border-slate-200 bg-white text-slate-400 flex items-center justify-center hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 transition-all duration-200"
-                          >
-                            <RotateCcw className="w-4 h-4 text-amber-600" />
-                          </button>
+                            {/* tempelkan tombol reset di sini */}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleResetExam(cand.id, cand.full_name)
+                              }
+                              title="Reset Ujian (Beri Kesempatan Ulang)"
+                              className="w-9 h-9 rounded-xl border border-slate-200 bg-white text-slate-400 flex items-center justify-center hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 transition-all duration-200"
+                            >
+                              <RotateCcw className="w-4 h-4 text-amber-600" />
+                            </button>
 
-                          {/* Hapus Kandidat */}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleDeleteCandidate(cand.id, cand.full_name)
-                            }
-                            title="Hapus Kandidat"
-                            className="w-9 h-9 rounded-xl border border-slate-200 bg-white text-slate-400 flex items-center justify-center hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 transition-all duration-200"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                            {/* Hapus Kandidat */}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleDeleteCandidate(cand.id, cand.full_name)
+                              }
+                              title="Hapus Kandidat"
+                              className="w-9 h-9 rounded-xl border border-slate-200 bg-white text-slate-400 flex items-center justify-center hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 transition-all duration-200"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
 

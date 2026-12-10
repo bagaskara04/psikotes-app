@@ -30,8 +30,10 @@ import {
 import { ModalPsychogram } from "@/components/admin/modal-psychogram";
 import { ModalReviewAnswers } from "@/components/admin/modal-review-answers";
 import { Button } from "@/components/ui/button";
+import { useSiteDialog } from "@/components/providers/site-dialog-provider";
 
 export default function RankingSPKPage() {
+  const { showAlert } = useSiteDialog();
   const [candidates, setCandidates] = useState<any[]>([]);
   const [packages, setPackages] = useState<any[]>([]);
   const [rankedList, setRankedList] = useState<SPKResult[]>([]);
@@ -188,7 +190,7 @@ export default function RankingSPKPage() {
 
   const handleExportSPK = () => {
     if (rankedList.length === 0) {
-      alert("Tidak ada data peringkat untuk diekspor.");
+      void showAlert("Tidak ada data peringkat untuk diekspor.");
       return;
     }
 

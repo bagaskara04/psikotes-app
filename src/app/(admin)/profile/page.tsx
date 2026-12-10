@@ -30,8 +30,10 @@ import {
     DialogTitle,
     DialogTrigger,
 } from '@/components/ui/dialog'
+import { useSiteDialog } from '@/components/providers/site-dialog-provider'
 
 export default function ProfilePage() {
+    const { showAlert, showConfirm } = useSiteDialog()
     const [loading, setLoading] = useState(true)
     const [saving, setSaving] = useState(false)
     const [savingPassword, setSavingPassword] = useState(false)
@@ -221,10 +223,10 @@ export default function ProfilePage() {
                 })
                 fetchStaffList()
             } else {
-                alert(json.error || 'Gagal menambahkan staf admin')
+                void showAlert(json.error || 'Gagal menambahkan staf admin')
             }
         } catch (e: any) {
-            alert(e.message || 'Gagal menambahkan staf admin')
+            void showAlert(e.message || 'Gagal menambahkan staf admin')
         } finally {
             setAddingStaff(false)
         }
@@ -232,7 +234,7 @@ export default function ProfilePage() {
 
     const handleToggleRole = async (targetUser: any) => {
         const newRole = targetUser.role === 'superadmin' ? 'admin' : 'superadmin'
-        const confirmChange = confirm(
+        const confirmChange = await showConfirm(
             `Ubah peran ${targetUser.full_name} menjadi ${newRole === 'superadmin' ? 'Super Admin' : 'HR Admin'}?`
         )
         if (!confirmChange) return
@@ -251,20 +253,20 @@ export default function ProfilePage() {
             if (json.success) {
                 fetchStaffList()
             } else {
-                alert(json.error || 'Gagal mengubah role')
+                void showAlert(json.error || 'Gagal mengubah role')
             }
         } catch (e: any) {
-            alert(e.message)
+            void showAlert(e.message)
         }
     }
 
     const handleDeleteStaff = async (targetUser: any) => {
         if (targetUser.id === profile.id) {
-            alert('Anda tidak dapat menghapus akun Anda sendiri.')
+            void showAlert('Anda tidak dapat menghapus akun Anda sendiri.')
             return
         }
 
-        const confirmDelete = confirm(
+        const confirmDelete = await showConfirm(
             `Cabut akses dan hapus akun admin "${targetUser.full_name}"`
         )
         if (!confirmDelete) return
@@ -279,10 +281,10 @@ export default function ProfilePage() {
             if (json.success) {
                 fetchStaffList()
             } else {
-                alert(json.error || 'Gagal menghapus admin')
+                void showAlert(json.error || 'Gagal menghapus admin')
             }
         } catch (e: any) {
-            alert(e.message)
+            void showAlert(e.message)
         }
     }
 

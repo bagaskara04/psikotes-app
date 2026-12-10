@@ -30,8 +30,10 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { SPKWeightsConfig, SPKThresholdsConfig, PositionSPKPreset, AllPositionPresets } from '@/lib/spk-helper'
+import { useSiteDialog } from '@/components/providers/site-dialog-provider'
 
 export default function KriteriaBobotPage() {
+  const { showAlert, showConfirm } = useSiteDialog()
   const [packages, setPackages] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [savedSuccess, setSavedSuccess] = useState(false)
@@ -185,7 +187,7 @@ export default function KriteriaBobotPage() {
     if (!trimmed) return
 
     if (presets.positions[trimmed]) {
-      alert(`Preset untuk posisi "${trimmed}" sudah ada.`)
+      void showAlert(`Preset untuk posisi "${trimmed}" sudah ada.`)
       return
     }
 
@@ -211,8 +213,8 @@ export default function KriteriaBobotPage() {
     setSavedSuccess(true)
   }
 
-  const handleDeletePositionPreset = (key: string) => {
-    if (!confirm(`Hapus stadar khusus untuk posisi "${key}" dan kembali ke Standar Global?`)) return
+  const handleDeletePositionPreset = async (key: string) => {
+    if (!(await showConfirm(`Hapus stadar khusus untuk posisi "${key}" dan kembali ke Standar Global?`))) return
 
     const updatedPositions = { ...presets.positions }
     delete updatedPositions[key]

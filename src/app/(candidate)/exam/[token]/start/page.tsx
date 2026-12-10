@@ -16,8 +16,10 @@ import {
     Bookmark
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useSiteDialog } from '@/components/providers/site-dialog-provider'
 
 export default function ExamActiveRoomPage() {
+    const { showAlert } = useSiteDialog()
     const params = useParams()
     const router = useRouter()
     const token = params?.token as string
@@ -111,12 +113,12 @@ export default function ExamActiveRoomPage() {
             if (result.success) {
                 router.replace(`/exam/${token}/finish`)
             } else {
-                alert(result.error || 'Gagal mengirimkan ujian. Silakan coba lagi.')
+                await showAlert(result.error || 'Gagal mengirimkan ujian. Silakan coba lagi.')
                 setSubmittingExam(false)
             }
         } catch (e) {
             console.error('Error submitting exam:', e)
-            alert('Terjadi kesalahan jaringan saat mengirim ujian.')
+            await showAlert('Terjadi kesalahan jaringan saat mengirim ujian.')
             setSubmittingExam(false)
         }
     }
@@ -140,7 +142,7 @@ export default function ExamActiveRoomPage() {
                     if (typeof json.data.remaining_seconds === 'number') {
                         setTimeLeft(json.data.remaining_seconds)
                         if (json.data.remaining_seconds <= 0) {
-                            alert('Waktu ujian telah berakhir.')
+                            await showAlert('Waktu ujian telah berakhir.')
                             handleSubmitExam()
                             return
                         }
@@ -154,7 +156,7 @@ export default function ExamActiveRoomPage() {
                         setTimeLeft(totalMinutes * 60)
                     }
                 } else {
-                    alert(json.error || 'Gagal memuat soal ujian.')
+                    await showAlert(json.error || 'Gagal memuat soal ujian.')
                     router.replace(`/exam/${token}`)
                 }
             } catch (err) {
@@ -165,7 +167,7 @@ export default function ExamActiveRoomPage() {
         }
 
         if (token) initExam()
-    }, [token, router])
+    }, [token, router, showAlert])
 
     // countdown timer
     useEffect(() => {

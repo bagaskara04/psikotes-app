@@ -22,6 +22,7 @@ import {
     DialogTitle,
     DialogTrigger
 } from '@/components/ui/dialog'
+import { useSiteDialog } from '@/components/providers/site-dialog-provider'
 
 export interface InvitationTemplates {
     companyName: string
@@ -117,6 +118,7 @@ export function formatEmailInvitation(
 }
 
 export function ModalInvitationTemplate() {
+    const { showConfirm } = useSiteDialog()
     const [open, setOpen] = useState(false)
     const [activeTab, setActiveTab] = useState<'wa' | 'email'>('wa')
     const [templates, setTemplates] = useState<InvitationTemplates>(DEFAULT_TEMPLATES)
@@ -142,8 +144,8 @@ export function ModalInvitationTemplate() {
         }
     }
 
-    const handleReset = () => {
-        if (confirm('Kembalikan template ke format bawaan sistem?')) {
+    const handleReset = async () => {
+        if (await showConfirm('Kembalikan template ke format bawaan sistem?')) {
             setTemplates(DEFAULT_TEMPLATES)
             localStorage.removeItem(STORAGE_KEY)
         }
